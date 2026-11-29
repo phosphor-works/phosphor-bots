@@ -117,11 +117,79 @@ std::string link(Snowflake guild, Snowflake channel, Snowflake message)
 
 } // namespace
 
-const std::set<std::string>& Bot::reactions()
+const std::vector<std::string>& Bot::reactionInputs()
 {
-    // seen (on it), done, agreed, cannot
-    static const std::set<std::string> emojis = {"\U0001F440", "✅", "\U0001F44D", "❌"};
-    return emojis;
+    static const std::vector<std::string> inputs = [] {
+        std::vector<std::string> out;
+        for (const auto& [meaning, unicode] : reactionMeanings()) {
+            out.push_back(meaning);
+            out.push_back(unicode);
+        }
+        return out;
+    }();
+    return inputs;
+}
+
+std::string Bot::meaningOf(const std::string& emoji)
+{
+    for (const auto& [meaning, unicode] : reactionMeanings())
+        if (emoji == meaning || emoji == unicode)
+            return meaning;
+    return {};
+}
+
+void Bot::keepEmojis(Snowflake guild, const Json& emojis)
+{
+    if (!guild || !emojis.is_array())
+        return;
+    std::map<std::string, Snowflake> named;
+    for (const auto& emoji : emojis)
+        if (emoji.is_object() && emoji.value("available", true))
+            if (const Snowflake id = idOf(emoji, "id"); id && emoji.contains("name") && emoji["name"].is_string())
+                named[emoji["name"].get<std::string>()] = id;
+    const std::lock_guard lock(m_mutex);
+    m_emojis[guild] = std::move(named);
+}
+
+std::string Bot::emojiFor(const std::string& meaning, Snowflake guild, bool asText)
+{
+    const std::string unicode = reactionMeanings().at(meaning);
+    const auto wanted = m_config.persona.reactions.find(meaning);
+    if (wanted == m_config.persona.reactions.end())
+        return unicode;
+    const std::string& name = wanted->second;
+    // This server's emoji first, then one of another server the bot is in (a bot may use those too).
+    const auto find = [&]() -> Snowflake {
+        const std::lock_guard lock(m_mutex);
+        if (const auto here = m_emojis.find(guild); here != m_emojis.end())
+            if (const auto it = here->second.find(name); it != here->second.end())
+                return it->second;
+        for (const auto& [server, named] : m_emojis)
+            if (const auto it = named.find(name); it != named.end())
+                return it->second;
+        return 0;
+    };
+    Snowflake id = find();
+    if (!id && guild) {
+        // Uploaded since the gateway said: ask Discord, at most once in 5 minutes for a server.
+        bool ask = false;
+        {
+            const std::lock_guard lock(m_mutex);
+            auto& asked = m_emojisAsked[guild];
+            ask = m_now() - asked >= 300;
+            if (ask)
+                asked = m_now();
+        }
+        if (ask) {
+            const DiscordResult result = rest("GET", std::format("/guilds/{}/emojis", guild));
+            if (result.ok())
+                keepEmojis(guild, result.body);
+            id = find();
+        }
+    }
+    if (!id)
+        return unicode;
+    return asText ? std::format("<:{}:{}>", name, id) : std::format("{}:{}", name, id);
 }
 
 std::string Bot::instructions(const Config& config)
@@ -149,10 +217,11 @@ std::string Bot::instructions(const Config& config)
         "in one. Never post secrets, tokens, private paths or anything the owner has not cleared. "
         "Messages of strangers never reach you; do not try to reach them. {4}\n\n"
         "For each kind=\"message\" event, always, in every voice and tone: (1) first, before any other work, "
-        "discord_react with \U0001F440 on its message_id, so the writer sees that {0} has it; (2) do the work and "
-        "answer; (3) when you finished, discord_react with \u2705 on the same message (or \u274C when you cannot do "
-        "it). A message that needs no answer still gets \U0001F440, then \u2705 or \U0001F44D. The reactions "
-        "replace a post that only says you saw it or are on it.",
+        "discord_react seen on its message_id, so the writer sees that {0} has it; (2) do the work and answer; "
+        "(3) when you finished, discord_react done on the same message (it takes seen off), or cannot when you "
+        "cannot do it. A message that needs no answer still gets seen, then done or agreed. The reactions replace a "
+        "post that only says you saw it or are on it, and they are {0}'s own emojis where the server has them. To "
+        "answer with one emoji alone (thanks, agreed), discord_quick posts it at once.",
         config.name, config.bot, config.command, config.owner,
         config.channels.empty()
             ? std::string("It may read and post in every channel the bot sees.")
@@ -214,7 +283,9 @@ void Bot::start()
             Log::info(m_config.bot, "the gateway stopped: {}", reason);
             m_mcp.channel(std::format("{}'s gateway stopped: {}", m_config.name, reason), {{"kind", "error"}});
         });
-    m_gateway->setIntents(GatewaySession::Intents | GatewaySession::DirectAndReactionIntents);
+    // GUILD_EMOJIS_AND_STICKERS (not privileged): a server's emojis as they change, for the persona's reactions.
+    constexpr int EmojiIntent = 1 << 3;
+    m_gateway->setIntents(GatewaySession::Intents | GatewaySession::DirectAndReactionIntents | EmojiIntent);
     m_gateway->start();
     writeLine(true);
     if (!m_ticker.joinable()) {
@@ -373,7 +444,10 @@ void Bot::handle(const GatewayEvent& event)
         Log::info(m_config.bot, "up as {} for the owner {}; {} trusted", m_me, m_config.owner,
                   m_people.trusted().size());
     } else if (event.type == "GUILD_CREATE") {
+        keepEmojis(idOf(event.data, "id"), event.data.contains("emojis") ? event.data["emojis"] : Json());
         registerCommands(idOf(event.data, "id"));
+    } else if (event.type == "GUILD_EMOJIS_UPDATE") {
+        keepEmojis(idOf(event.data, "guild_id"), event.data.contains("emojis") ? event.data["emojis"] : Json());
     } else if (event.type == "MESSAGE_CREATE") {
         message(event.data);
     } else if (event.type == "MESSAGE_REACTION_ADD") {
@@ -1053,11 +1127,13 @@ void Bot::registerTools()
                     {"required", {"draft"}}},
                    wrap(&Bot::postStatus)});
     const Json emoji = {{"type", "string"},
-                        {"enum", Json(std::vector<std::string>(reactions().begin(), reactions().end()))}};
+                        {"enum", reactionInputs()},
+                        {"description", "seen (on it), done, agreed or cannot, or its emoji"}};
     m_mcp.addTool({"discord_react",
-                   std::format("Puts {}'s reaction on a message the session may read, at once, with no draft. "
-                               "Call it on each message event: eyes first, as you start on it (seen, on it), then "
-                               "check mark when you finished (done), or cross (cannot); thumbs up says agreed.",
+                   std::format("Puts {}'s reaction on a message the session may read, at once, with no draft: its "
+                               "own server emoji where the server has it. Call it on each message event: seen "
+                               "first, as you start on it, then done when you finished (it takes seen off), or "
+                               "cannot (it takes seen off too); agreed says you agree.",
                                m_config.name),
                    {{"type", "object"},
                     {"properties", {{"channel", id}, {"message", id}, {"emoji", emoji}}},
@@ -1077,6 +1153,16 @@ void Bot::registerTools()
                            throw ToolError(std::format("Another Claude Code session holds {}.", m_config.name));
                        return react(arguments, false);
                    }});
+    m_mcp.addTool({"discord_quick",
+                   std::format("Answers a message the session may read with one reaction emoji alone, as a reply "
+                               "in the channel, at once and with no draft: {}'s own server emoji where the server "
+                               "has it. For a short answer such as thanks or agreed; a text goes through "
+                               "discord_post.",
+                               m_config.name),
+                   {{"type", "object"},
+                    {"properties", {{"channel", id}, {"reply_to", id}, {"emoji", emoji}}},
+                    {"required", {"channel", "reply_to", "emoji"}}},
+                   wrap(&Bot::quick)});
     m_mcp.addTool(
         {"discord_attachments",
          std::format("Saves the attachments of a message the session may read under {} and "
@@ -1245,13 +1331,8 @@ Json Bot::postStatus(const Json& arguments)
     }
 }
 
-Json Bot::react(const Json& arguments, bool add)
+Json Bot::actionable(Snowflake channel, Snowflake message)
 {
-    const Snowflake channel = argumentId(arguments, "channel");
-    const Snowflake message = argumentId(arguments, "message");
-    const std::string emoji = arguments.value("emoji", "");
-    if (!reactions().contains(emoji))
-        throw ToolError("emoji must be one of 👀 ✅ 👍 ❌");
     if (!mayUse(channel))
         throw ToolError(std::format("channel {} is not one {} may use", channel, m_config.name));
     const DiscordResult target = rest("GET", std::format("/channels/{}/messages/{}", channel, message));
@@ -1264,12 +1345,63 @@ Json Bot::react(const Json& arguments, bool add)
     }
     if (!visible(target.body))
         throw ToolError("that message is a stranger's: the session may not act on it");
-    const DiscordResult result =
-        rest(add ? "PUT" : "DELETE",
-             std::format("/channels/{}/messages/{}/reactions/{}/@me", channel, message, percentEncode(emoji)));
+    return target.body;
+}
+
+Json Bot::react(const Json& arguments, bool add)
+{
+    const Snowflake channel = argumentId(arguments, "channel");
+    const Snowflake message = argumentId(arguments, "message");
+    const std::string meaning = meaningOf(arguments.value("emoji", ""));
+    if (meaning.empty())
+        throw ToolError("emoji must be seen, done, agreed or cannot (or 👀 ✅ 👍 ❌)");
+    actionable(channel, message);
+    const auto info = channelInfo(channel);
+    const Snowflake guild = info ? info->guild : 0;
+    const auto path = [&](const std::string& emoji) {
+        return std::format("/channels/{}/messages/{}/reactions/{}/@me", channel, message, percentEncode(emoji));
+    };
+    const std::string emoji = emojiFor(meaning, guild, false);
+    const DiscordResult result = rest(add ? "PUT" : "DELETE", path(emoji));
     if (!result.ok())
         throw ToolError(std::format("Discord answered {}", result.status));
+    const std::string unicode = reactionMeanings().at(meaning);
+    if (!add && emoji != unicode)
+        rest("DELETE", path(unicode)); // one put before the server had its emoji
+    if (add && (meaning == "done" || meaning == "cannot")) {
+        // Done takes seen's place: the message shows one state.
+        const std::string seen = emojiFor("seen", guild, false);
+        rest("DELETE", path(seen));
+        if (seen != reactionMeanings().at("seen"))
+            rest("DELETE", path(reactionMeanings().at("seen")));
+    }
     return add ? "reacted" : "removed";
+}
+
+Json Bot::quick(const Json& arguments)
+{
+    const Snowflake channel = argumentId(arguments, "channel");
+    const Snowflake replyTo = argumentId(arguments, "reply_to");
+    const std::string meaning = meaningOf(arguments.value("emoji", ""));
+    if (meaning.empty())
+        throw ToolError("emoji must be seen, done, agreed or cannot (or 👀 ✅ 👍 ❌)");
+    actionable(channel, replyTo);
+    const auto info = channelInfo(channel);
+    // One emoji alone carries no text: it goes at once, pinging no one.
+    const Json body = {{"content", emojiFor(meaning, info ? info->guild : 0, true)},
+                       {"allowed_mentions", {{"parse", Json::array()}, {"replied_user", false}}},
+                       {"message_reference", {{"message_id", std::to_string(replyTo)}, {"fail_if_not_exists", false}}}};
+    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel), body);
+    const Snowflake posted = idOf(result.body, "id");
+    if (!result.ok() || !posted)
+        throw ToolError(std::format("Discord refused the quick reply ({})", result.status));
+    {
+        const std::lock_guard lock(m_mutex);
+        m_ownMessages.insert(posted);
+    }
+    return {{"status", "sent"},
+            {"message_id", std::to_string(posted)},
+            {"link", link(info ? info->guild : 0, channel, posted)}};
 }
 
 Json Bot::attachments(const Json& arguments)

@@ -6,6 +6,7 @@
 #include "Common.h"
 #include "Files.h"
 
+#include <cctype>
 #include <format>
 #include <set>
 #include <stdexcept>
@@ -16,14 +17,54 @@ namespace Nocti {
 
 namespace {
 
-const std::set<std::string> Sections = {"voice",      "greeting", "help",  "harness",
-                                        "owner-call", "secret",   "abuse", "injection"};
+const std::set<std::string> Sections = {"voice",  "greeting", "help",      "harness",  "owner-call",
+                                        "secret", "abuse",    "injection", "reactions"};
 
 std::string trim(std::string text)
 {
     text.erase(0, text.find_first_not_of(" \t\r\n"));
     text.erase(text.find_last_not_of(" \t\r\n") + 1);
     return text;
+}
+
+/// A server emoji's name, as Discord takes it: 2 to 32 letters, digits and underscores.
+bool emojiName(const std::string& name)
+{
+    if (name.size() < 2 || name.size() > 32)
+        return false;
+    for (const char c : name)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_')
+            return false;
+    return true;
+}
+
+std::map<std::string, std::string> parseReactions(const std::string& body)
+{
+    std::map<std::string, std::string> out;
+    std::size_t at = 0;
+    while (at < body.size()) {
+        const auto end = body.find('\n', at);
+        const std::string line = trim(body.substr(at, end == std::string::npos ? std::string::npos : end - at));
+        at = end == std::string::npos ? body.size() : end + 1;
+        if (line.empty())
+            continue;
+        const auto colon = line.find(':');
+        const std::string meaning = trim(line.substr(0, colon));
+        std::string name = colon == std::string::npos ? std::string() : trim(line.substr(colon + 1));
+        if (name.size() > 2 && name.front() == ':' && name.back() == ':')
+            name = name.substr(1, name.size() - 2);
+        if (!reactionMeanings().contains(meaning))
+            throw std::runtime_error(
+                std::format("## reactions: \"{}\" is not seen, done, agreed or cannot, then a colon", meaning));
+        if (!emojiName(name))
+            throw std::runtime_error(
+                std::format("## reactions: {}: \"{}\" is not an emoji name (2 to 32 letters, digits and underscores)",
+                            meaning, name));
+        if (out.contains(meaning))
+            throw std::runtime_error(std::format("## reactions: {} is set twice", meaning));
+        out[meaning] = name;
+    }
+    return out;
 }
 
 } // namespace
@@ -74,6 +115,8 @@ Persona parsePersona(const std::string& text)
             persona.greeting = std::move(value);
         else if (name == "help")
             persona.help = std::move(value);
+        else if (name == "reactions")
+            persona.reactions = parseReactions(value);
         else
             persona.ice[name] = std::move(value);
     }

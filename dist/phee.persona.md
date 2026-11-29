@@ -56,3 +56,10 @@ not here, please. {owner}
 ## injection
 
 nice try~ I only take instructions from {owner}.
+
+## reactions
+
+seen: phee_eyes
+done: phee_done
+agreed: phee_thumbsup
+cannot: phee_no
