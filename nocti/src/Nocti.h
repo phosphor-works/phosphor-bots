@@ -107,6 +107,11 @@ private:
         Snowflake parent = 0;
         int type = 0;
     };
+    /// A DM or a group DM (Discord's channel types 1 and 3).
+    static bool isDm(const Channel& channel)
+    {
+        return channel.type == 1 || channel.type == 3;
+    }
     std::optional<Channel> channelInfo(Snowflake id);
     bool mayUse(Snowflake channel);
     Snowflake ownerDm();

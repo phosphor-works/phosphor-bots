@@ -94,6 +94,14 @@ struct World
         return {status, {}, body.dump(), {}};
     }
 
+    /// A message as Discord's REST API gives it: with no guild_id, which only
+    /// the gateway's events carry.
+    static Json fromRest(Json message)
+    {
+        message.erase("guild_id");
+        return message;
+    }
+
     HttpResponse discord(const HttpRequest& r)
     {
         const std::lock_guard lock(mutex);
@@ -151,7 +159,7 @@ struct World
             if (parts.size() == 4) {
                 for (const auto& message : messages[channel])
                     if (message["id"] == parts[3])
-                        return json(message);
+                        return json(fromRest(message));
                 return json({{"message", "Unknown Message"}}, 404);
             }
             // A list: newest first, after an id when asked.
@@ -161,7 +169,7 @@ struct World
             Json list = Json::array();
             for (auto it = messages[channel].rbegin(); it != messages[channel].rend(); ++it)
                 if (std::stoull((*it)["id"].get<std::string>()) > after)
-                    list.push_back(*it);
+                    list.push_back(fromRest(*it));
             return json(list);
         }
         return json({{"message", "unknown"}}, 404);
