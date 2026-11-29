@@ -47,6 +47,8 @@ struct World
     std::vector<Json> edits;
     Json serverEmojis = Json::array(); ///< what GET /guilds/1/emojis answers
     int emojiAsks = 0;
+    Json appEmojis = Json::array(); ///< the application's own, as GET /applications/900/emojis has them
+    int appEmojiAsks = 0;
     Snowflake nextId = 10'000;
     std::istringstream in;
     std::ostringstream out;
@@ -118,6 +120,10 @@ struct World
         if (path.starts_with("/interactions/")) {
             interactionAnswers.push_back(body);
             return {204, {}, "", {}};
+        }
+        if (path == std::format("/applications/{}/emojis", Me)) {
+            ++appEmojiAsks;
+            return json({{"items", appEmojis}});
         }
         if (path.starts_with("/applications/"))
             return json(body);
@@ -1200,4 +1206,25 @@ TEST(NoctiReactions, AQuickReplyIsOneEmojiAtOnce)
         << "never to a stranger";
     EXPECT_THROW(w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "lol"}}),
                  ToolError);
+}
+
+TEST(NoctiReactions, TheApplicationsOwnEmojisServeEveryServer)
+{
+    World w({}, false, pheeWithEmojis);
+    w.appEmojis = Json::array({emojiOf("phee_eyes", 7001), emojiOf("phee_done", 7002)});
+    w.serverEmojis = Json::array({emojiOf("phee_done", 5002)}); // the same as the gateway's, as Discord gives
+    w.bot->handle(
+        {"GUILD_CREATE", {{"id", std::to_string(Guild)}, {"emojis", Json::array({emojiOf("phee_done", 5002)})}}});
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    w.bot->react(with(at, "seen"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_eyes:7001")) << "the server has none: the application's";
+    EXPECT_EQ(w.appEmojiAsks, 1);
+    w.bot->react(with(at, "done"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_done:5002")) << "the server's own comes first";
+    EXPECT_FALSE(reacted(w, m, "phee_eyes:7001")) << "done takes the application's seen off";
+    const Json dm = w.say(w.messageOf(Owner, "and here", OwnerDm, false, Json(), true));
+    w.bot->quick({{"channel", std::to_string(OwnerDm)}, {"reply_to", dm["id"]}, {"emoji", "done"}});
+    EXPECT_EQ(w.posted.back().second["content"], "<:phee_done:7002>") << "in a DM, the application's";
+    EXPECT_EQ(w.appEmojiAsks, 1) << "kept, not asked again";
 }

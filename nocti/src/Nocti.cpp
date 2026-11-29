@@ -140,10 +140,12 @@ std::string Bot::meaningOf(const std::string& emoji)
 
 void Bot::keepEmojis(Snowflake guild, const Json& emojis)
 {
-    if (!guild || !emojis.is_array())
+    // A server's list, or the application's ({"items": [...]}), kept under the server's id or Application.
+    const Json& list = emojis.is_object() && emojis.contains("items") ? emojis["items"] : emojis;
+    if (!list.is_array())
         return;
     std::map<std::string, Snowflake> named;
-    for (const auto& emoji : emojis)
+    for (const auto& emoji : list)
         if (emoji.is_object() && emoji.value("available", true))
             if (const Snowflake id = idOf(emoji, "id"); id && emoji.contains("name") && emoji["name"].is_string())
                 named[emoji["name"].get<std::string>()] = id;
@@ -158,35 +160,52 @@ std::string Bot::emojiFor(const std::string& meaning, Snowflake guild, bool asTe
     if (wanted == m_config.persona.reactions.end())
         return unicode;
     const std::string& name = wanted->second;
-    // This server's emoji first, then one of another server the bot is in (a bot may use those too).
+    const auto in = [&](Snowflake where) -> Snowflake {
+        const auto list = m_emojis.find(where);
+        if (list == m_emojis.end())
+            return 0;
+        const auto it = list->second.find(name);
+        return it == list->second.end() ? 0 : it->second;
+    };
+    // This server's emoji first, then the application's own (Developer Portal, Emojis), then one of another
+    // server the bot is in: a bot may use all of them anywhere.
     const auto find = [&]() -> Snowflake {
         const std::lock_guard lock(m_mutex);
-        if (const auto here = m_emojis.find(guild); here != m_emojis.end())
-            if (const auto it = here->second.find(name); it != here->second.end())
-                return it->second;
-        for (const auto& [server, named] : m_emojis)
+        if (const Snowflake id = in(guild ? guild : Application))
+            return id;
+        if (const Snowflake id = in(Application))
+            return id;
+        for (const auto& [where, named] : m_emojis)
             if (const auto it = named.find(name); it != named.end())
                 return it->second;
         return 0;
     };
     Snowflake id = find();
-    if (!id && guild) {
-        // Uploaded since the gateway said: ask Discord, at most once in 5 minutes for a server.
-        bool ask = false;
+    // Uploaded since the bot last looked: ask Discord, at most once in 5 minutes for each list.
+    const auto ask = [&](Snowflake where, const std::string& path) {
+        if (id)
+            return;
         {
             const std::lock_guard lock(m_mutex);
-            auto& asked = m_emojisAsked[guild];
-            ask = m_now() - asked >= 300;
-            if (ask)
-                asked = m_now();
+            auto& asked = m_emojisAsked[where];
+            if (m_now() - asked < 300)
+                return;
+            asked = m_now();
         }
-        if (ask) {
-            const DiscordResult result = rest("GET", std::format("/guilds/{}/emojis", guild));
-            if (result.ok())
-                keepEmojis(guild, result.body);
-            id = find();
-        }
+        const DiscordResult result = rest("GET", path);
+        if (result.ok())
+            keepEmojis(where, result.body);
+        id = find();
+    };
+    if (guild)
+        ask(guild, std::format("/guilds/{}/emojis", guild));
+    Snowflake application = 0;
+    {
+        const std::lock_guard lock(m_mutex);
+        application = m_application;
     }
+    if (application)
+        ask(Application, std::format("/applications/{}/emojis", application));
     if (!id)
         return unicode;
     return asText ? std::format("<:{}:{}>", name, id) : std::format("{}:{}", name, id);
@@ -444,10 +463,12 @@ void Bot::handle(const GatewayEvent& event)
         Log::info(m_config.bot, "up as {} for the owner {}; {} trusted", m_me, m_config.owner,
                   m_people.trusted().size());
     } else if (event.type == "GUILD_CREATE") {
-        keepEmojis(idOf(event.data, "id"), event.data.contains("emojis") ? event.data["emojis"] : Json());
+        if (const Snowflake guild = idOf(event.data, "id"))
+            keepEmojis(guild, event.data.contains("emojis") ? event.data["emojis"] : Json());
         registerCommands(idOf(event.data, "id"));
     } else if (event.type == "GUILD_EMOJIS_UPDATE") {
-        keepEmojis(idOf(event.data, "guild_id"), event.data.contains("emojis") ? event.data["emojis"] : Json());
+        if (const Snowflake guild = idOf(event.data, "guild_id"))
+            keepEmojis(guild, event.data.contains("emojis") ? event.data["emojis"] : Json());
     } else if (event.type == "MESSAGE_CREATE") {
         message(event.data);
     } else if (event.type == "MESSAGE_REACTION_ADD") {
