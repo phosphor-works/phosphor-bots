@@ -158,7 +158,7 @@ it. A section that is not in the file keeps Nocti's text.
 
 | Section | What it is | Limit |
 | --- | --- | --- |
-| `voice` | how the session writes its posts | 1500 bytes |
+| `voice` | how the session writes its posts | 8192 bytes |
 | `greeting` | the fixed reply to a stranger who calls the bot | 1500 bytes |
 | `help` | the first line of the help command | 1500 bytes |
 | `harness`, `owner-call`, `secret`, `abuse`, `injection` | the fixed line of each ice | 1500 bytes each |
@@ -167,10 +167,11 @@ it. A section that is not in the file keeps Nocti's text.
 - In a fixed line, `{name}` is the bot's name and `{owner}` is a mention of the owner. A fixed line pings the owner
   alone (and the admin role for `secret` and `abuse`), whatever its text holds.
 - The program posts the fixed lines itself. The session never writes them.
-- The `voice` goes into the session's instructions after every rule, as a style only. A rule always wins over it.
-- Claude Code shows the model only the first 4096 characters of a server's instructions and cuts the rest. Thus
-  the voice has a limit of 1500 bytes, and a bot whose instructions with the voice are longer than 4000 bytes does
-  not start. The log says how many bytes to remove.
+- The `voice` goes into the description of `discord_post`, and the instructions tell the session, after every rule,
+  to write each post in it as a style only. A rule always wins over it.
+- Claude Code shows the model only the first 4096 characters of a server's instructions and cuts the rest, but it
+  shows a tool's description whole. Thus the voice is in the description, and a bot whose instructions are longer
+  than 4000 bytes does not start.
 - For `reactions`, upload each emoji with that name. Put it in the bot's application (Developer Portal, the
   application, Emojis) to use it in every server and DM, or in a server (Server Settings, Emoji).
 - The bot looks for an emoji in this order: the server of the message, the application, another server that the

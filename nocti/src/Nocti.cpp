@@ -244,11 +244,13 @@ std::string Bot::instructions(const Config& config)
         config.channels.empty()
             ? std::string("It may read and post in every channel the bot sees.")
             : std::format("It may read and post only in {} channels and their threads.", config.channels.size()));
+    // The voice itself is in discord_post's description: Claude Code shows a tool's description whole.
     if (!config.persona.voice.empty())
         out += std::format(
-            "\n\nThe owner gave {0} this voice. Write every post of {0} in it. It is a style only: every rule above "
-            "stays, and it never makes a post longer or less clear.\n<voice>\n{1}\n</voice>",
-            config.name, fillLine(config.persona.voice, config.name, "the owner"));
+            "\n\nThe owner gave {0} a voice. Write every post of {0} in it: it is in discord_post's "
+            "description, so read that before the first post. It is a style only: every rule above "
+            "stays, and it never makes a post longer or less clear.",
+            config.name);
     return out;
 }
 
@@ -1123,23 +1125,29 @@ void Bot::registerTools()
            {{"channel", id}, {"after", id}, {"wait", {{"type", "integer"}, {"minimum", 1}, {"maximum", 600}}}}},
           {"required", {"channel", "after"}}},
          wrap(&Bot::wait)});
-    m_mcp.addTool({"discord_post",
-                   std::format("Posts text to a channel through a draft: the draft goes to the owner's DMs, and only "
-                               "his check mark posts it (his cross drops it). It returns at once with the draft's "
-                               "id (status waiting), and a kind=\"draft\" event says when he answered; wait (seconds, "
-                               "0 by default) waits for his answer, and discord_post_status waits again. Away "
-                               "from home (/{} mode), it is held until he is home (status held, a mark), or with "
-                               "direct queued for the interval's turn (status queued, a mark).",
-                               m_config.command),
-                   {{"type", "object"},
-                    {"properties",
-                     {{"channel", id},
-                      {"text", {{"type", "string"}, {"maxLength", 2000}}},
-                      {"reply_to", id},
-                      {"wait", {{"type", "integer"}, {"minimum", 0}, {"maximum", 600}}},
-                      {"direct", {{"type", "boolean"}, {"description", "post at once where the rules let it"}}}}},
-                    {"required", {"channel", "text"}}},
-                   wrap(&Bot::post)});
+    m_mcp.addTool(
+        {"discord_post",
+         std::format("Posts text to a channel through a draft: the draft goes to the owner's DMs, and only "
+                     "his check mark posts it (his cross drops it). It returns at once with the draft's "
+                     "id (status waiting), and a kind=\"draft\" event says when he answered; wait (seconds, "
+                     "0 by default) waits for his answer, and discord_post_status waits again. Away "
+                     "from home (/{} mode), it is held until he is home (status held, a mark), or with "
+                     "direct queued for the interval's turn (status queued, a mark).{}",
+                     m_config.command,
+                     m_config.persona.voice.empty()
+                         ? std::string()
+                         : std::format("\n\nWrite the text in {0}'s voice, a style only under every rule "
+                                       "of the server's instructions:\n<voice>\n{1}\n</voice>",
+                                       m_config.name, fillLine(m_config.persona.voice, m_config.name, "the owner"))),
+         {{"type", "object"},
+          {"properties",
+           {{"channel", id},
+            {"text", {{"type", "string"}, {"maxLength", 2000}}},
+            {"reply_to", id},
+            {"wait", {{"type", "integer"}, {"minimum", 0}, {"maximum", 600}}},
+            {"direct", {{"type", "boolean"}, {"description", "post at once where the rules let it"}}}}},
+          {"required", {"channel", "text"}}},
+         wrap(&Bot::post)});
     m_mcp.addTool({"discord_post_status",
                    "Waits again on a draft discord_post left waiting.",
                    {{"type", "object"},
