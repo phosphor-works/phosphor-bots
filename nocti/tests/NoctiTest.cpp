@@ -45,6 +45,8 @@ struct World
     std::vector<Json> interactionAnswers;
     std::vector<std::pair<Snowflake, Json>> posted; ///< channel, body
     std::vector<Json> edits;
+    Json serverEmojis = Json::array(); ///< what GET /guilds/1/emojis answers
+    int emojiAsks = 0;
     Snowflake nextId = 10'000;
     std::istringstream in;
     std::ostringstream out;
@@ -119,12 +121,18 @@ struct World
         }
         if (path.starts_with("/applications/"))
             return json(body);
+        if (path == std::format("/guilds/{}/emojis", Guild)) {
+            ++emojiAsks;
+            return json(serverEmojis);
+        }
         const auto parts = split(path);
         if (path.find("/reactions/") != std::string::npos) { // /channels/C/messages/M/reactions/E[/@me]
             const Snowflake message = std::stoull(parts[3]);
             const std::string emoji = decode(parts[5]);
             if (r.method == "PUT")
                 reactions[{message, emoji}].push_back(Me);
+            if (r.method == "DELETE")
+                std::erase(reactions[{message, emoji}], Me);
             if (r.method == "GET") {
                 Json users = Json::array();
                 for (const auto user : reactions[{message, emoji}])
@@ -1021,7 +1029,7 @@ TEST(NoctiPersona, TheDefaultsAreNoctis)
     EXPECT_NE(text.find("as the bot Nocti"), std::string::npos);
     EXPECT_NE(text.find("<channel source=\"nocti\""), std::string::npos);
     EXPECT_EQ(text.find("<voice>"), std::string::npos) << "no persona, no voice";
-    EXPECT_NE(text.find("discord_react with \u2705 on the same message"), std::string::npos);
+    EXPECT_NE(text.find("discord_react done on the same message (it takes seen off)"), std::string::npos);
 }
 
 TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
@@ -1037,7 +1045,7 @@ TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
     const auto voice = text.find("<voice>\nShort and cute.\n</voice>");
     ASSERT_NE(voice, std::string::npos) << text;
     EXPECT_GT(voice, text.find("Never post secrets")) << "the voice comes after the rules";
-    const auto react = text.find("first, before any other work, discord_react with \U0001F440");
+    const auto react = text.find("first, before any other work, discord_react seen");
     ASSERT_NE(react, std::string::npos) << "each message gets its reactions";
     EXPECT_LT(react, voice) << "the reactions are a rule, before the voice";
     EXPECT_NE(text.find("the reactions included"), std::string::npos) << "the voice does not drop them";
@@ -1081,4 +1089,115 @@ TEST(NoctiPersona, TwoBotsShareNoLockNorLine)
     EXPECT_TRUE(std::filesystem::exists(nocti.state / "state" / "nocti.lock"));
     EXPECT_TRUE(std::filesystem::exists(nocti.state / "state" / "phee.lock"));
     EXPECT_TRUE(other.bot->statusLine().starts_with("phee: home")) << other.bot->statusLine();
+}
+
+namespace {
+
+/// Phee with her own emojis for three of the four meanings.
+void pheeWithEmojis(Config& config)
+{
+    phee(config);
+    config.persona.reactions = {{"seen", "phee_eyes"}, {"done", "phee_done"}, {"agreed", "phee_thumbsup"}};
+}
+
+bool reacted(World& w, const Json& message, const std::string& emoji)
+{
+    const std::lock_guard lock(w.mutex);
+    const auto& users = w.reactions[{std::stoull(message["id"].get<std::string>()), emoji}];
+    return std::find(users.begin(), users.end(), Me) != users.end();
+}
+
+/// A tool's arguments: @p at with the emoji.
+Json with(Json at, const char* emoji)
+{
+    at["emoji"] = emoji;
+    return at;
+}
+
+Json emojiOf(const char* name, Snowflake id)
+{
+    return {{"id", std::to_string(id)}, {"name", name}, {"available", true}};
+}
+
+} // namespace
+
+TEST(NoctiReactions, WithNoPersonaTheyAreUnicodeAndDoneTakesSeensPlace)
+{
+    World w;
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    EXPECT_EQ(w.bot->react(with(at, "seen"), true), "reacted");
+    EXPECT_TRUE(reacted(w, m, "\U0001F440"));
+    EXPECT_EQ(w.bot->react(with(at, "✅"), true), "reacted") << "the emoji still works";
+    EXPECT_TRUE(reacted(w, m, "✅"));
+    EXPECT_FALSE(reacted(w, m, "\U0001F440")) << "done takes seen off";
+    EXPECT_THROW(w.bot->react(with(at, "happy"), true), ToolError);
+}
+
+TEST(NoctiReactions, APersonaReactsWithTheServersEmojis)
+{
+    World w({}, false, pheeWithEmojis);
+    w.bot->handle(
+        {"GUILD_CREATE",
+         {{"id", std::to_string(Guild)},
+          {"emojis",
+           Json::array({emojiOf("phee_eyes", 5001), emojiOf("phee_done", 5002), emojiOf("phee_thumbsup", 5003)})}}});
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    w.bot->react(with(at, "seen"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_eyes:5001"));
+    w.bot->react(with(at, "done"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_done:5002"));
+    EXPECT_FALSE(reacted(w, m, "phee_eyes:5001")) << "done takes her seen off";
+    w.bot->react(with(at, "cannot"), true);
+    EXPECT_TRUE(reacted(w, m, "❌")) << "a meaning the persona leaves out is Unicode";
+    w.bot->react(with(at, "done"), false);
+    EXPECT_FALSE(reacted(w, m, "phee_done:5002"));
+    EXPECT_EQ(w.emojiAsks, 0) << "the gateway gave them";
+}
+
+TEST(NoctiReactions, AnEmojiTheGatewayHasNotIsAskedOnceThenUnicode)
+{
+    World w({}, false, pheeWithEmojis);
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    w.bot->react(with(at, "seen"), true);
+    EXPECT_EQ(w.emojiAsks, 1);
+    EXPECT_TRUE(reacted(w, m, "\U0001F440")) << "the server has none: Unicode";
+    w.serverEmojis = Json::array({emojiOf("phee_done", 5002)});
+    w.bot->react(with(at, "done"), true);
+    EXPECT_EQ(w.emojiAsks, 1) << "asked again only after 5 minutes";
+    EXPECT_TRUE(reacted(w, m, "✅"));
+    w.offset += 301;
+    w.bot->react(with(at, "done"), true);
+    EXPECT_EQ(w.emojiAsks, 2);
+    EXPECT_TRUE(reacted(w, m, "phee_done:5002")) << "uploaded since";
+    w.bot->handle({"GUILD_EMOJIS_UPDATE",
+                   {{"guild_id", std::to_string(Guild)}, {"emojis", Json::array({emojiOf("phee_eyes", 5009)})}}});
+    w.bot->react(with(at, "seen"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_eyes:5009")) << "the gateway's update";
+}
+
+TEST(NoctiReactions, AQuickReplyIsOneEmojiAtOnce)
+{
+    World w({}, false, pheeWithEmojis);
+    w.bot->handle(
+        {"GUILD_CREATE", {{"id", std::to_string(Guild)}, {"emojis", Json::array({emojiOf("phee_thumbsup", 5003)})}}});
+    const Json m = w.say(w.messageOf(Trusted, "<@900> merged it!", General, true));
+    const Json sent = w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "agreed"}});
+    EXPECT_EQ(sent["status"], "sent");
+    const Json& body = w.posted.back().second;
+    EXPECT_EQ(body["content"], "<:phee_thumbsup:5003>");
+    EXPECT_EQ(body["message_reference"]["message_id"], m["id"]);
+    EXPECT_EQ(body["allowed_mentions"]["parse"], Json::array()) << "pings no one";
+    EXPECT_FALSE(body["allowed_mentions"]["replied_user"]);
+    w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "done"}});
+    EXPECT_EQ(w.posted.back().second["content"], "✅");
+    const Json strangers = w.say(w.messageOf(Stranger, "hey"));
+    EXPECT_THROW(
+        w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", strangers["id"]}, {"emoji", "agreed"}}),
+        ToolError)
+        << "never to a stranger";
+    EXPECT_THROW(w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "lol"}}),
+                 ToolError);
 }

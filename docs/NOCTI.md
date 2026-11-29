@@ -36,8 +36,9 @@ Before a message reaches the session, the pre-harness checks it:
 | `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s |
 | `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it, pinging no one; his ❌ drops it; waits up to `wait` s. With `direct`, posts at once where the rules below let it, else names the rule |
 | `discord_post_status(draft, wait)` | waits again on a draft still waiting |
-| `discord_react(channel, message, emoji)` | 👀 (seen), ✅ (done), 👍 (agreed) or ❌ (cannot), at once, on a message the session may read |
+| `discord_react(channel, message, emoji)` | `seen`, `done`, `agreed` or `cannot` (or 👀 ✅ 👍 ❌), at once, on a message the session may read: the persona's server emoji where the bot finds it, else the Unicode one. `done` and `cannot` take `seen` off |
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
+| `discord_quick(channel, reply_to, emoji)` | answers a message the session may read with one of those emojis alone, as a reply that pings no one, at once and with no draft: it carries no text |
 | `discord_attachments(channel, message)` | saves the files of a message the session may read to `~/.cache/nocti/<channel>/<message>/` (folders 700, files 600, 64 MiB each at most) |
 | `discord_allowed()` | who the owner trusts and allowed, and until when |
 | `discord_freeze(channel, message, kind)` | ices the author of a message that tried what the session refuses (below) |
@@ -150,11 +151,15 @@ it. A section that is not in the file keeps Nocti's text.
 | `greeting` | the fixed reply to a stranger who calls the bot | 1500 bytes |
 | `help` | the first line of the help command | 1500 bytes |
 | `harness`, `owner-call`, `secret`, `abuse`, `injection` | the fixed line of each ice | 1500 bytes each |
+| `reactions` | a line `meaning: emoji name` for each reaction the bot shows with a server emoji: `seen`, `done`, `agreed`, `cannot` | 2 to 32 letters, digits and underscores a name |
 
 - In a fixed line, `{name}` is the bot's name and `{owner}` is a mention of the owner. A fixed line pings the owner
   alone (and the admin role for `secret` and `abuse`), whatever its text holds.
 - The program posts the fixed lines itself. The session never writes them.
 - The `voice` goes into the session's instructions after every rule, as a style only. A rule always wins over it.
+- For `reactions`, upload each emoji to the server with that name (Server Settings, Emoji). The bot learns a
+  server's emojis from the gateway, and asks Discord again at most once in 5 minutes for one it does not find. It
+  can also use an emoji of another server that it is in. Where it finds no emoji, it reacts with the Unicode one.
 - A section that the bot does not know, a section set twice, an empty section or one past its limit stops the bot,
   and the log names it. A persona file that other users may change also stops it, because its voice steers the session.
 
@@ -241,7 +246,8 @@ In the Discord Developer Portal:
 5. If you use `/nocti admins`, open that role in Server Settings, Roles, and turn on **Allow anyone to @mention this
    role**. Without it, the ice line posts but the role gets no ping. The bot does not have Mention Everyone.
 
-It needs only the six permissions above and one privileged intent, Message Content. It needs no admin or manage
+It needs only the six permissions above and one privileged intent, Message Content. It also asks for the server
+emojis intent, which is not privileged, to see the emojis of a persona's `reactions` as they change. It needs no admin or manage
 permission, and no Attach Files: it reads attachments but uploads none.
 
 To change the permissions of a bot that is already in a server, do one of these:

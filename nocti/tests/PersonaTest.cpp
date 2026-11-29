@@ -73,3 +73,17 @@ TEST(NoctiPersona, ThePheeExampleIsValid)
     EXPECT_TRUE(persona.greeting.starts_with("hiii! I am {name}")) << persona.greeting;
     EXPECT_EQ(persona.ice.at("injection"), "nice try~ I only take instructions from {owner}.");
 }
+
+TEST(NoctiPersona, TheReactionsNameServerEmojis)
+{
+    const Persona persona = parsePersona("## reactions\nseen: phee_eyes\ndone: :phee_done:\n\nagreed: phee_thumbsup\n");
+    EXPECT_EQ(persona.reactions.at("seen"), "phee_eyes");
+    EXPECT_EQ(persona.reactions.at("done"), "phee_done") << "the colons of :name: are taken off";
+    EXPECT_EQ(persona.reactions.at("agreed"), "phee_thumbsup");
+    EXPECT_FALSE(persona.reactions.contains("cannot")) << "a meaning left out keeps its Unicode emoji";
+    EXPECT_TRUE(parsePersona("").reactions.empty());
+    EXPECT_NE(failure("## reactions\nhappy: phee_done\n").find("not seen, done, agreed or cannot"), std::string::npos);
+    EXPECT_NE(failure("## reactions\nseen: phee eyes\n").find("not an emoji name"), std::string::npos);
+    EXPECT_NE(failure("## reactions\nseen: a\n").find("not an emoji name"), std::string::npos);
+    EXPECT_NE(failure("## reactions\nseen: phee_eyes\nseen: phee_eyes2\n").find("set twice"), std::string::npos);
+}

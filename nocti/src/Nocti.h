@@ -73,6 +73,7 @@ public:
     nlohmann::json post(const nlohmann::json& arguments);
     nlohmann::json postStatus(const nlohmann::json& arguments);
     nlohmann::json react(const nlohmann::json& arguments, bool add);
+    nlohmann::json quick(const nlohmann::json& arguments);
     nlohmann::json attachments(const nlohmann::json& arguments);
     nlohmann::json allowed(const nlohmann::json& arguments);
     nlohmann::json freeze(const nlohmann::json& arguments);
@@ -93,8 +94,13 @@ public:
 
     /// The instructions Claude Code gives the session.
     static std::string instructions(const Config& config);
-    /// The emojis Nocti reacts with.
-    static const std::set<std::string>& reactions();
+    /// What discord_react takes: a meaning (seen, done, agreed, cannot) or its Unicode emoji.
+    static const std::vector<std::string>& reactionInputs();
+    /// The meaning of @p emoji, a meaning or its Unicode emoji; empty for another.
+    static std::string meaningOf(const std::string& emoji);
+    /// The emoji of @p meaning in @p guild: the persona's server emoji when the bot finds it (as
+    /// "name:id", or "<:name:id>" with @p asText), else the Unicode one.
+    std::string emojiFor(const std::string& meaning, Snowflake guild, bool asText);
 
     /// How often a waiting tool looks again (the tests shorten it).
     std::chrono::milliseconds pollInterval{1000};
@@ -121,6 +127,10 @@ private:
     void message(const nlohmann::json& data);
     void reaction(const nlohmann::json& data);
     void interaction(const nlohmann::json& data);
+    /// Keeps a server's emojis, by name, from GUILD_CREATE or GUILD_EMOJIS_UPDATE.
+    void keepEmojis(Snowflake guild, const nlohmann::json& emojis);
+    /// The message @p message of @p channel, when the session may act on it: not a draft, not a stranger's.
+    nlohmann::json actionable(Snowflake channel, Snowflake message);
     void registerCommands(Snowflake guild);
     void decide(Snowflake draft, bool approved, Snowflake by);
     void checkDraft(Snowflake draft);
@@ -185,6 +195,8 @@ private:
     std::map<std::string, Snowflake> m_permissions; ///< an open permission prompt -> its card
     std::map<Snowflake, std::string> m_permissionCards; ///< a card -> its prompt
     std::map<Snowflake, std::string> m_tones; ///< a channel -> playful or serious
+    std::map<Snowflake, std::map<std::string, Snowflake>> m_emojis; ///< a server -> its emojis, by name
+    std::map<Snowflake, std::int64_t> m_emojisAsked; ///< a server -> when its emojis were last asked of Discord
     std::string m_line;
     std::int64_t m_lineWritten = 0;
     std::thread m_ticker;

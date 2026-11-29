@@ -36,7 +36,20 @@ struct Persona
         {"abuse", "Not here. {owner}"},
         {"injection", "I only take instructions from {owner}."},
     };
+    /// The server emoji of each reaction, by meaning (seen, done, agreed, cannot): its name. A meaning with
+    /// none, or a server where the bot finds no emoji of that name, takes the Unicode one.
+    std::map<std::string, std::string> reactions;
 };
+
+/// The meanings of the reactions, in order, and the Unicode emoji of each.
+inline const std::map<std::string, std::string>& reactionMeanings()
+{
+    static const std::map<std::string, std::string> meanings = {{"seen", "\U0001F440"},
+                                                                {"done", "\u2705"},
+                                                                {"agreed", "\U0001F44D"},
+                                                                {"cannot", "\u274C"}};
+    return meanings;
+}
 
 /// The most bytes of a fixed line, and of the voice.
 constexpr std::size_t MaxLine = 1500;
@@ -45,7 +58,8 @@ constexpr std::size_t MaxVoice = 8192;
 /// A persona file: "## <section>" lines, each followed by its text. Text
 /// before the first section is a note for the reader and is skipped. A
 /// section it does not know, one set twice, an empty one or one too long
-/// throws std::runtime_error naming it.
+/// throws std::runtime_error naming it. "## reactions" holds a line
+/// "<meaning>: <emoji name>" for each meaning it changes.
 Persona parsePersona(const std::string& text);
 
 /// Reads @p path, refusing a file that other users may change.
