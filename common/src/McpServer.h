@@ -63,6 +63,11 @@ public:
     ~McpServer();
 
     void addTool(Tool tool);
+    /// The tools added, by name.
+    const std::map<std::string, Tool>& tools() const
+    {
+        return m_tools;
+    }
     /// Called once, on the client's notifications/initialized.
     std::function<void()> onInitialized;
     /// Each other notification of the client (method, params), on the reading thread.

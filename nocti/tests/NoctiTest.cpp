@@ -1048,7 +1048,8 @@ TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
     EXPECT_NE(text.find("<channel source=\"phee\""), std::string::npos);
     EXPECT_NE(text.find("/phee mode"), std::string::npos);
     EXPECT_EQ(text.find("Nocti"), std::string::npos) << text;
-    const auto voice = text.find("<voice>\nShort and cute.\n</voice>");
+    EXPECT_EQ(text.find("<voice>"), std::string::npos) << "the voice is in discord_post's description";
+    const auto voice = text.find("Write every post of Phee in it: it is in discord_post's description");
     ASSERT_NE(voice, std::string::npos) << text;
     EXPECT_GT(voice, text.find("Never post secrets")) << "the voice comes after the rules";
     const auto react = text.find("(1) first, discord_react seen on it");
@@ -1241,13 +1242,28 @@ TEST(NoctiPersona, TheInstructionsKeepTurnsShortAndFitClaudeCode)
     config.name = "Phee";
     const std::string text = Bot::instructions(config);
     EXPECT_LE(text.size(), Bot::MaxInstructions) << "Claude Code cuts what passes 4096 characters";
-    EXPECT_NE(text.find("</voice>"), std::string::npos) << "the voice reaches the model whole";
+    EXPECT_NE(text.find("discord_post's description"), std::string::npos) << "a pointer to the voice";
     EXPECT_NE(text.find("Keep each turn short"), std::string::npos);
     EXPECT_NE(text.find("background agent (Agent, run_in_background: true)"), std::string::npos);
     EXPECT_NE(text.find("do not wait for it"), std::string::npos) << "a draft does not hold the turn";
-    // The longest voice a persona may have still fits.
+    // The longest voice a persona may have does not touch the instructions.
     config.persona.voice = std::string(MaxVoice, 'v');
     EXPECT_LE(Bot::instructions(config).size(), Bot::MaxInstructions);
+}
+
+TEST(NoctiPersona, TheVoiceIsWholeInDiscordPostsDescription)
+{
+    World w({}, false, [](Config& config) {
+        phee(config);
+        config.persona.voice = "Short and cute.\n" + std::string(6000, 'v') + "\nThe end of {name}'s voice.";
+    });
+    w.bot->registerTools();
+    const std::string& post = w.mcp.tools().at("discord_post").description;
+    EXPECT_NE(post.find("<voice>\nShort and cute."), std::string::npos);
+    EXPECT_NE(post.find("The end of Phee's voice.\n</voice>"), std::string::npos) << "whole, with {name} filled in";
+    World plain;
+    plain.bot->registerTools();
+    EXPECT_EQ(plain.mcp.tools().at("discord_post").description.find("<voice>"), std::string::npos);
 }
 
 TEST(Nocti, ADraftReturnsAtOnceByDefault)
