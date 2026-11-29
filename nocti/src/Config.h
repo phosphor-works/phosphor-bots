@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Persona.h"
 
 #include <map>
 #include <set>
@@ -11,11 +12,19 @@
 
 namespace Nocti {
 
-/// Nocti's settings: a line each of its env file (~/.config/nocti/nocti.env,
+/// The bot that runs when --bot names none.
+inline const std::string DefaultBot = "nocti";
+
+/// One bot's settings: a line each of its env file (~/.config/<bot>/<bot>.env,
 /// mode 600). A key it does not know, a key set twice, an id that is no id or
 /// a file others can read stops it, naming what is wrong.
 struct Config
 {
+    std::string bot = DefaultBot; ///< --bot: names its folders, its lock, its status line and its MCP server
+    std::string name = "Nocti"; ///< NOCTI_NAME: what it calls itself
+    std::string command = "nocti"; ///< NOCTI_COMMAND: its slash command
+    std::string personaPath; ///< NOCTI_PERSONA: its persona file, as the env file gives it
+    Persona persona; ///< of personaPath; Nocti's when none
     std::string token; ///< NOCTI_TOKEN: the Discord bot's token
     Snowflake owner = 0; ///< NOCTI_OWNER: who approves each draft and lets a stranger through
     std::set<Snowflake> trusted; ///< NOCTI_TRUSTED: who starts trusted, until /nocti untrust
@@ -25,22 +34,28 @@ struct Config
     int greetHours = 24; ///< NOCTI_GREET_HOURS: before a stranger is greeted again, 1 to 720
     int greetPerHour = 10; ///< NOCTI_GREET_PER_HOUR: greetings an hour, everyone together, 0 to 100
     bool relay = false; ///< NOCTI_RELAY: Claude Code's permission prompts go to the owner's DMs too
-    std::string stateDir; ///< where its state goes (XDG_STATE_HOME/nocti)
-    std::string cacheDir; ///< where attachments go (XDG_CACHE_HOME/nocti)
+    std::string stateDir; ///< where its state goes (XDG_STATE_HOME/<bot>)
+    std::string cacheDir; ///< where attachments go (XDG_CACHE_HOME/<bot>)
 };
 
 /// NAME=VALUE lines: blank lines and # comments skipped, values unquoted.
 /// Throws std::runtime_error naming the line.
 std::map<std::string, std::string> parseEnvText(const std::string& text);
 
-/// The settings of @p values. Throws std::runtime_error naming the key.
-Config parseConfig(const std::map<std::string, std::string>& values);
+/// Whether @p bot is a bot's id: 1 to 32 lowercase letters, digits and
+/// dashes, starting with a letter or a digit.
+bool validBot(const std::string& bot);
 
-/// Reads @p path, refusing a file other users may read; fills the folders
+/// The settings of @p values for @p bot, whose id gives the defaults of the
+/// name (capitalized) and the command. Throws std::runtime_error naming the key.
+Config parseConfig(const std::map<std::string, std::string>& values, const std::string& bot = DefaultBot);
+
+/// Reads @p path, refusing a file other users may read; reads the persona
+/// file (a relative path is in the env file's folder), and fills the folders
 /// from XDG_STATE_HOME, XDG_CACHE_HOME and HOME.
-Config loadConfig(const std::string& path);
+Config loadConfig(const std::string& path, const std::string& bot = DefaultBot);
 
-/// ~/.config/nocti/nocti.env (XDG_CONFIG_HOME honoured).
-std::string defaultEnvPath();
+/// ~/.config/<bot>/<bot>.env (XDG_CONFIG_HOME honored).
+std::string defaultEnvPath(const std::string& bot = DefaultBot);
 
 } // namespace Nocti

@@ -52,7 +52,7 @@ struct World
     std::atomic<std::int64_t> offset{0}; ///< seconds the tests moved the clock on
     std::unique_ptr<Bot> bot;
 
-    explicit World(std::set<Snowflake> channels = {}, bool relay = false)
+    explicit World(std::set<Snowflake> channels = {}, bool relay = false, const std::function<void(Config&)>& tune = {})
         : state(std::filesystem::temp_directory_path() / std::format("nocti-test-{}-{}", ::getpid(), nextStamp()))
     {
         Config config;
@@ -63,6 +63,8 @@ struct World
         config.relay = relay;
         config.stateDir = (state / "state").string();
         config.cacheDir = (state / "cache").string();
+        if (tune)
+            tune(config);
         bot = std::make_unique<Bot>(
             config,
             [this](const HttpRequest& r) {
@@ -977,4 +979,93 @@ TEST(NoctiLine, TheStatusLineSaysTheModeAndTheApprover)
     EXPECT_NE(text.find(", approves 300 until "), std::string::npos) << text;
     w.bot->stop();
     EXPECT_FALSE(std::filesystem::exists(line)) << "no running Nocti, no line";
+}
+
+namespace {
+
+/// Phee: a second bot, with its own name, command and persona.
+void phee(Config& config)
+{
+    config.bot = "phee";
+    config.name = "Phee";
+    config.command = "phee";
+    config.persona = parsePersona(
+        "## voice\nShort and cute.\n## greeting\nhiii! I am {name}. Ask {owner}~\n"
+        "## secret\nnope, that stays secret. {owner}\n");
+}
+
+Json commandOf(const std::string& name, Snowflake asker, const std::string& sub)
+{
+    return {{"id", "1"},
+            {"token", "tok"},
+            {"type", 2},
+            {"member", {{"user", {{"id", std::to_string(asker)}}}}},
+            {"data", {{"name", name}, {"options", Json::array({{{"name", sub}, {"type", 1}}})}}}};
+}
+
+} // namespace
+
+TEST(NoctiPersona, TheDefaultsAreNoctis)
+{
+    Config config;
+    config.owner = Owner;
+    const std::string text = Bot::instructions(config);
+    EXPECT_NE(text.find("as the bot Nocti"), std::string::npos);
+    EXPECT_NE(text.find("<channel source=\"nocti\""), std::string::npos);
+    EXPECT_EQ(text.find("<voice>"), std::string::npos) << "no persona, no voice";
+}
+
+TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
+{
+    Config config;
+    config.owner = Owner;
+    phee(config);
+    const std::string text = Bot::instructions(config);
+    EXPECT_NE(text.find("as the bot Phee"), std::string::npos);
+    EXPECT_NE(text.find("<channel source=\"phee\""), std::string::npos);
+    EXPECT_NE(text.find("/phee mode"), std::string::npos);
+    EXPECT_EQ(text.find("Nocti"), std::string::npos) << text;
+    const auto voice = text.find("<voice>\nShort and cute.\n</voice>");
+    ASSERT_NE(voice, std::string::npos) << text;
+    EXPECT_GT(voice, text.find("Never post secrets")) << "the voice comes after the rules";
+}
+
+TEST(NoctiPersona, TheGreetingAndTheIceLineAreThePersonas)
+{
+    World w({}, false, phee);
+    w.say(w.messageOf(Stranger, "<@900> hello?", General, true));
+    const Json& greeting = w.posted.back().second;
+    EXPECT_EQ(greeting["content"], "hiii! I am Phee. Ask <@100>~");
+    EXPECT_EQ(greeting["allowed_mentions"]["users"], Json::array({"100"})) << "pings the owner alone";
+    EXPECT_EQ(w.bot->iceLine("secret", Guild), "nope, that stays secret. <@100>");
+    EXPECT_EQ(w.bot->iceLine("abuse", Guild), "Not here. <@100>") << "a kind the persona leaves out keeps its line";
+    EXPECT_TRUE(w.bot->iceLine("nonsense", Guild).empty());
+}
+
+TEST(NoctiPersona, TheCommandIsTheBots)
+{
+    World w({}, false, phee);
+    w.bot->handle({"INTERACTION_CREATE", commandOf("nocti", Owner, "help")});
+    EXPECT_TRUE(w.interactionAnswers.empty()) << "another bot's command";
+    w.bot->handle({"INTERACTION_CREATE", commandOf("phee", Owner, "help")});
+    ASSERT_EQ(w.interactionAnswers.size(), 1u);
+    const std::string answer = w.interactionAnswers[0]["data"]["content"];
+    EXPECT_TRUE(answer.starts_with("I'm Phee, <@100>'s Claude Code session")) << answer;
+    EXPECT_NE(answer.find("`/phee trust`"), std::string::npos) << answer;
+    w.bot->handle({"INTERACTION_CREATE", commandOf("phee", Stranger, "allowed")});
+    EXPECT_EQ(w.interactionAnswers.back()["data"]["content"], "Only <@100> can use /phee allowed.");
+}
+
+TEST(NoctiPersona, TwoBotsShareNoLockNorLine)
+{
+    World nocti;
+    World other({}, false, [&](Config& config) {
+        phee(config);
+        config.stateDir = (nocti.state / "state").string(); // the same folder: their files still differ
+    });
+    EXPECT_FALSE(nocti.bot->passive());
+    EXPECT_FALSE(other.bot->passive()) << "a lock of its own";
+    EXPECT_TRUE(std::filesystem::exists(nocti.state / "state" / "nocti.lock"));
+    EXPECT_TRUE(std::filesystem::exists(nocti.state / "state" / "phee.lock"));
+    EXPECT_TRUE(other.bot->statusLine().starts_with("phee: home")) << other.bot->statusLine();
 }

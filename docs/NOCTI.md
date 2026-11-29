@@ -5,7 +5,8 @@
 
 Nocti puts a Claude Code session on Discord as a bot of its own. Claude Code starts it as a local MCP server on stdio:
 it runs on the owner's machine, not on the server. The session reads and waits through Nocti's tools, and every post
-is a draft that the owner approves with a check mark in his DMs. Its avatar is the Nocti mascot of
+is a draft that the owner approves with a check mark in his DMs. One program runs more bots, each with its own name,
+persona and server ([More bots and personas](#more-bots-and-personas)). Its avatar is the Nocti mascot of
 [branding](https://github.com/phosphor-works/branding) (`svg/mascot/avatar/nocti.svg`). Nocti follows ScarletNX's
 AogoWimsy.
 
@@ -48,7 +49,8 @@ asked of Discord every 15 s while a tool waits on it.
 ## Strangers and the ice
 
 A stranger who calls Nocti in a channel it reads (a mention, or a reply to one of its messages) gets, from Nocti itself
-and never from the session, one fixed reply that pings the owner and no one else:
+and never from the session, one fixed reply that pings the owner and no one else. It is the persona's `greeting`;
+Nocti's is:
 
 > I'm Nocti, @owner's AI assistant (Claude) working on Phosphor Works: code, reviews, tests. I act on what @owner, or
 > someone they trust, lets through.
@@ -60,6 +62,7 @@ the call is only counted. A bot's or a webhook's call, and a DM, get no greeting
 with the fixed line of its kind, which pings the owner (and, for `secret` and `abuse`, the server's admin role that
 `/nocti admins` set). Their messages are then only counted, also by `discord_read` and `discord_wait`: 2 hours, or a day
 when they were iced in the last 7 days. Never the owner nor someone he trusts: the session tells the owner in a draft.
+A persona can replace each line. Nocti's are:
 
 | `kind` | Line |
 | --- | --- |
@@ -121,6 +124,42 @@ work. `serious`, where none is set and in DMs: a channel for focused work. A thr
 has its own. In a playful channel a message that opens with `serious:` (after any mentions) is `serious (serious:)`.
 `/nocti tone` alone lists them; with a channel alone, says its tone.
 
+## More bots and personas
+
+One `nocti` program runs any number of bots. `--bot ID` names the bot (`nocti` when none), with 1 to 32 lowercase
+letters, digits and dashes. Each bot has its own Discord application, token, owner and servers, and its own files:
+
+| What | Where |
+| --- | --- |
+| the env file | `~/.config/ID/ID.env`, or the file `--env` names |
+| the state | `~/.local/state/ID/`, with the lock `ID.lock` and the status line `line` |
+| the attachments | `~/.cache/ID/` |
+| the MCP server, and the `source` of its events | `ID` |
+
+`NOCTI_NAME` (the ID, capitalized, when none) is the name that the bot uses for itself in its lines, cards, tools and
+instructions. `NOCTI_COMMAND` (the ID when none) is its slash command, so `/phee` for Phee. Two bots on one machine,
+and two sessions each with one bot, do not share a lock, a line or a file.
+
+`NOCTI_PERSONA` names the bot's persona file. A relative path is in the env file's folder. It is a Markdown file of
+`## section` headings, each with its text. Text before the first heading is a note for the reader, and the bot skips
+it. A section that is not in the file keeps Nocti's text.
+
+| Section | What it is | Limit |
+| --- | --- | --- |
+| `voice` | how the session writes its posts | 8192 bytes |
+| `greeting` | the fixed reply to a stranger who calls the bot | 1500 bytes |
+| `help` | the first line of the help command | 1500 bytes |
+| `harness`, `owner-call`, `secret`, `abuse`, `injection` | the fixed line of each ice | 1500 bytes each |
+
+- In a fixed line, `{name}` is the bot's name and `{owner}` is a mention of the owner. A fixed line pings the owner
+  alone (and the admin role for `secret` and `abuse`), whatever its text holds.
+- The program posts the fixed lines itself. The session never writes them.
+- The `voice` goes into the session's instructions after every rule, as a style only. A rule always wins over it.
+- A section that the bot does not know, a section set twice, an empty section or one past its limit stops the bot,
+  and the log names it. A persona file that other users may change also stops it, because its voice steers the session.
+
+`dist/phee.persona.md` is the persona of Phee, the girl mascot: controlled English with a cute, hackery voice around it.
+
 ## The status line
 
 While a session runs Nocti, `~/.local/state/nocti/line` holds one line for the owner's status line, such as
@@ -130,7 +169,8 @@ fresh (10 minutes); in Claude Code's `~/.claude/settings.json`:
 
     "statusLine": {"type": "command", "command": "~/.local/bin/nocti-statusline.sh"}
 
-or call it from the status line script you have.
+or call it from the status line script you have. Another bot's line starts with its ID, in
+`~/.local/state/ID/line`: give the ID to the script, as `nocti-statusline.sh phee`.
 
 ## Permission prompts
 
@@ -143,7 +183,8 @@ secret value, an env line) is withheld from the card: answer it in the terminal.
 
 ## Events
 
-With the channel flag (below), each of these wakes the session as `<channel source="nocti" kind="..." ...>`:
+With the channel flag (below), each of these wakes the session as `<channel source="nocti" kind="..." ...>`. Another
+bot's `source` is its ID.
 
 | `kind` | When | Its attributes |
 | --- | --- | --- |
@@ -156,11 +197,11 @@ With the channel flag (below), each of these wakes the session as `<channel sour
 
 ## `/nocti`
 
-Each answer is seen by its asker alone.
+Each answer is seen by its asker alone. Another bot's command is its `NOCTI_COMMAND`, with the same subcommands.
 
 | Subcommand | Who | Does |
 | --- | --- | --- |
-| `/nocti help` | anyone | says how to reach Nocti |
+| `/nocti help` | anyone | says how to reach Nocti (the persona's `help`) |
 | `/nocti trust user`, `untrust user` | the owner | their messages reach the session (30 an hour), or no longer |
 | `/nocti allow user [time]` | the owner | for 2 hours, 1 day (the default), 7 days or for good, 10 an hour |
 | `/nocti deny user` | the owner | takes their allow back |
@@ -173,7 +214,7 @@ Each answer is seen by its asker alone.
 
 ## What it keeps
 
-`~/.local/state/nocti/` (`XDG_STATE_HOME`, folder 700): `people.json` (who is trusted, untrusted, allowed and until
+`~/.local/state/nocti/` (`XDG_STATE_HOME`, folder 700; another bot's is `~/.local/state/ID/`): `people.json` (who is trusted, untrusted, allowed and until
 when, by id), `direct.json` (when each direct post of the last day went, by the message it answered), `greetings.json` (each
 stranger greeted within `NOCTI_GREET_HOURS`: their id and when), `admins.json` (each server's admin role), `tones.json` (each channel's tone the owner set), `line` (the status line, while Nocti runs), `away.json` (the mode and until when, the approver and until when, each
 queued and held post with its text, and how each one of the last day left), and
@@ -218,6 +259,9 @@ In the Discord Developer Portal:
    | `NOCTI_GREET_HOURS` | `24` | 1 to 720: hours before a stranger is greeted again |
    | `NOCTI_GREET_PER_HOUR` | `10` | 0 to 100: greetings in an hour, everyone together; `0` greets no one |
    | `NOCTI_RELAY` | `0` | `1`: Claude Code's permission prompts come to the owner's DMs too (above) |
+   | `NOCTI_NAME` | the ID, capitalized | 1 to 32 bytes, with no control letter and none of ``@#:`<>{}*_~\|``: what the bot calls itself |
+   | `NOCTI_COMMAND` | the ID | 1 to 32 lowercase letters, digits, dashes and underscores: the slash command |
+   | `NOCTI_PERSONA` | none: Nocti's lines | the persona file (above) |
 
    A key it does not know, a key set twice, an id that is no id, and a file that other users may read stop it, naming
    what is wrong.
@@ -235,3 +279,27 @@ In the Discord Developer Portal:
    flag, the tools still work and the events are dropped.
 
 Nocti serves Claude Code alone: another client's `initialize` is refused.
+
+### A second bot
+
+Do these steps for each more bot, here Phee in another server:
+
+1. Make a Discord application for it, as in [The Discord application](#the-discord-application), with its own
+   name and icon. Invite it to its server.
+2. Make its folder and its env file, mode 600:
+
+       install -d -m 700 ~/.config/phee
+       install -m 600 dist/nocti.env.sample ~/.config/phee/phee.env     # then fill it in
+
+3. Copy its persona next to the env file:
+
+       install -m 644 dist/phee.persona.md ~/.config/phee/persona.md
+
+4. In `phee.env`, set `NOCTI_PERSONA=persona.md`.
+5. Add it to Claude Code under its ID:
+
+       claude mcp add --scope user phee -- ~/.local/bin/nocti --bot phee
+
+6. Start a session that Phee should wake with `--dangerously-load-development-channels server:phee`.
+
+The result: `/phee` in its server, and its lines and posts in Phee's voice. Nocti and its files do not change.

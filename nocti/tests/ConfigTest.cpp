@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <stdexcept>
 
@@ -84,4 +85,56 @@ TEST(NoctiConfig, AFileOthersMayReadIsRefused)
                   loadConfig(path.string());
               }).find("no such file"),
               std::string::npos);
+}
+
+TEST(NoctiConfig, TheBotGivesTheDefaults)
+{
+    const Config nocti = parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}});
+    EXPECT_EQ(nocti.bot, "nocti");
+    EXPECT_EQ(nocti.name, "Nocti");
+    EXPECT_EQ(nocti.command, "nocti");
+    const Config phee = parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}}, "phee");
+    EXPECT_EQ(phee.name, "Phee");
+    EXPECT_EQ(phee.command, "phee");
+    const Config named = parseConfig(
+        {{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_NAME", "Pheobe"}, {"NOCTI_COMMAND", "phee_bot"}}, "phee");
+    EXPECT_EQ(named.name, "Pheobe");
+    EXPECT_EQ(named.command, "phee_bot");
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}}, "Phee");
+              }).find("--bot"),
+              std::string::npos);
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_NAME", "@everyone"}});
+              }).find("NOCTI_NAME"),
+              std::string::npos);
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_COMMAND", "Phee"}});
+              }).find("NOCTI_COMMAND"),
+              std::string::npos);
+    EXPECT_TRUE(validBot("phee-2"));
+    EXPECT_FALSE(validBot("-phee"));
+    EXPECT_FALSE(validBot("../x"));
+}
+
+TEST(NoctiConfig, TheFoldersAndThePersonaAreTheBots)
+{
+    const auto dir = std::filesystem::temp_directory_path() / ("nocti-bot-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    const auto env = dir / "phee.env";
+    std::ofstream(env) << "NOCTI_TOKEN=t\nNOCTI_OWNER=42\nNOCTI_PERSONA=phee.md\n";
+    ::chmod(env.c_str(), 0600);
+    std::ofstream(dir / "phee.md") << "A note.\n## greeting\nhi from {name}\n";
+    ::chmod((dir / "phee.md").c_str(), 0644);
+    const Config config = loadConfig(env.string(), "phee");
+    EXPECT_EQ(config.persona.greeting, "hi from {name}") << "a relative path is in the env file's folder";
+    EXPECT_TRUE(config.stateDir.ends_with("/phee")) << config.stateDir;
+    EXPECT_TRUE(config.cacheDir.ends_with("/phee")) << config.cacheDir;
+    EXPECT_TRUE(defaultEnvPath("phee").ends_with("/phee/phee.env"));
+    ::chmod((dir / "phee.md").c_str(), 0666);
+    EXPECT_NE(failure([&] {
+                  loadConfig(env.string(), "phee");
+              }).find("other users may change"),
+              std::string::npos);
+    std::filesystem::remove_all(dir);
 }
