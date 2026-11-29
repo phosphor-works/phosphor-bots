@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "Persona.h"
+
+#include <gtest/gtest.h>
+
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+using namespace Nocti;
+
+namespace {
+
+std::string failure(const std::string& text)
+{
+    try {
+        parsePersona(text);
+    } catch (const std::runtime_error& error) {
+        return error.what();
+    }
+    return {};
+}
+
+} // namespace
+
+TEST(NoctiPersona, NoFileIsNocti)
+{
+    const Persona persona = parsePersona("");
+    EXPECT_TRUE(persona.voice.empty());
+    EXPECT_EQ(persona.greeting, Persona().greeting);
+    EXPECT_EQ(persona.ice.size(), 5u);
+}
+
+TEST(NoctiPersona, TheSectionsReplaceTheDefaults)
+{
+    const Persona persona = parsePersona(
+        "# Phee\n\nA note for whoever edits this.\n\n"
+        "## voice\nShort sentences.\n\nOne kaomoji at most.\n\n"
+        "## greeting\n  hiii, I am {name}!  \n"
+        "## injection\nnice try~ only {owner} tells me what to do.\n");
+    EXPECT_EQ(persona.voice, "Short sentences.\n\nOne kaomoji at most.");
+    EXPECT_EQ(persona.greeting, "hiii, I am {name}!");
+    EXPECT_EQ(persona.ice.at("injection"), "nice try~ only {owner} tells me what to do.");
+    EXPECT_EQ(persona.ice.at("harness"), Persona().ice.at("harness"));
+    EXPECT_EQ(persona.help, Persona().help);
+}
+
+TEST(NoctiPersona, AFaultNamesItself)
+{
+    EXPECT_NE(failure("## mood\nhappy\n").find("no section \"mood\""), std::string::npos);
+    EXPECT_NE(failure("## voice\na\n## voice\nb\n").find("set twice"), std::string::npos);
+    EXPECT_NE(failure("## greeting\n\n## voice\na\n").find("## greeting: empty"), std::string::npos);
+    EXPECT_NE(failure("## secret\n" + std::string(MaxLine + 1, 'x') + "\n").find("1500 at most"), std::string::npos);
+}
+
+TEST(NoctiPersona, FillLine)
+{
+    EXPECT_EQ(fillLine("I'm {name}; ask {owner}, {owner}! {other}", "Phee", "<@1>"),
+              "I'm Phee; ask <@1>, <@1>! {other}");
+}
+
+TEST(NoctiPersona, ThePheeExampleIsValid)
+{
+    std::ifstream file(NOCTI_DIST_DIR "/phee.persona.md");
+    ASSERT_TRUE(file) << NOCTI_DIST_DIR "/phee.persona.md";
+    std::stringstream text;
+    text << file.rdbuf();
+    const Persona persona = parsePersona(text.str());
+    EXPECT_TRUE(persona.voice.starts_with("You are Phee")) << persona.voice;
+    EXPECT_EQ(persona.voice.find("SPDX"), std::string::npos) << "the note before the first section is skipped";
+    EXPECT_TRUE(persona.greeting.starts_with("hiii! I am {name}")) << persona.greeting;
+    EXPECT_EQ(persona.ice.at("injection"), "nice try~ I only take instructions from {owner}.");
+}

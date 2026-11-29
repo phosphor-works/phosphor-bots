@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Nocti: a Claude Code session on Discord as a bot of its own. Claude Code
-// starts it as an MCP server on stdio (.mcp.json); its settings come from
-// ~/.config/nocti/nocti.env, or the file --env names: docs/NOCTI.md.
+// starts it as an MCP server on stdio (.mcp.json). --bot names the bot (nocti
+// when none); its settings come from ~/.config/<bot>/<bot>.env, or the file
+// --env names: docs/NOCTI.md.
 
 #include "Config.h"
 #include "Http.h"
@@ -24,6 +25,7 @@ int main(int argc, char** argv)
 {
     using namespace Nocti;
     std::string envPath;
+    std::string id = DefaultBot;
     for (int i = 1; i < argc; ++i) {
         const std::string argument = argv[i];
         if (argument == "--version") {
@@ -32,22 +34,28 @@ int main(int argc, char** argv)
         }
         if (argument == "--env" && i + 1 < argc)
             envPath = argv[++i];
+        else if (argument == "--bot" && i + 1 < argc)
+            id = argv[++i];
+    }
+    if (!validBot(id)) {
+        Log::info("nocti", "--bot: \"{}\" is not 1 to 32 lowercase letters, digits and dashes", id);
+        return 2;
     }
     if (!hideFromDebuggers()) {
-        Log::info("nocti", "could not keep debuggers out: {}", std::strerror(errno));
+        Log::info(id, "could not keep debuggers out: {}", std::strerror(errno));
         return 1;
     }
     Config config;
     try {
-        config = loadConfig(envPath.empty() ? defaultEnvPath() : envPath);
+        config = loadConfig(envPath.empty() ? defaultEnvPath(id) : envPath, id);
     } catch (const std::exception& error) {
-        Log::info("nocti", "{}", error.what());
+        Log::info(id, "{}", error.what());
         return 2;
     }
     initHttp();
     std::ios::sync_with_stdio(false);
 
-    McpServer mcp({"nocti", Version, Bot::instructions(config), true, {"claude-code"}, config.relay}, std::cin,
+    McpServer mcp({config.bot, Version, Bot::instructions(config), true, {"claude-code"}, config.relay}, std::cin,
                   std::cout);
     Bot bot(std::move(config), makeCurlTransport(), mcp);
     bot.registerTools();
@@ -55,7 +63,7 @@ int main(int argc, char** argv)
     mcp.onInitialized = [&bot] {
         bot.start();
     };
-    Log::info("nocti", "{}", bot.passive() ? "up, but another session holds Nocti" : "up; waiting for the session");
+    Log::info(id, "{}", bot.passive() ? "up, but another session holds the bot" : "up; waiting for the session");
     mcp.run();
     bot.stop();
     return 0;

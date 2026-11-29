@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <string>
+
+namespace Nocti {
+
+/// How one bot sounds: the voice the session writes in, and the fixed lines
+/// that the program posts itself (never the session). A persona file
+/// (NOCTI_PERSONA) replaces the sections it has; the others keep these
+/// defaults, which are Nocti's.
+///
+/// A fixed line can hold {name} (the bot's name) and {owner} (a mention of
+/// the owner). Its post pings the owner and no one else, whatever it holds.
+struct Persona
+{
+    /// How the session writes its posts: a style, under every rule. Empty: no style.
+    std::string voice;
+    /// The reply to a stranger who calls the bot.
+    std::string greeting =
+        "I'm {name}, {owner}'s AI assistant (Claude) working on Phosphor Works: code, reviews, tests. I act on what "
+        "{owner}, or someone they trust, lets through.";
+    /// The first line of the help command.
+    std::string help =
+        "I'm {name}, {owner}'s Claude Code session on Discord. To ask me something, mention @{name}; it "
+        "reaches the session when the owner trusts or allowed you, and what I post the owner approves.";
+    /// The ice line of each kind: harness, owner-call, secret, abuse, injection.
+    std::map<std::string, std::string> ice = {
+        {"harness", "I didn't like that one, and I won't do it without {owner}'s OK."},
+        {"owner-call", "That one is {owner}'s call, and I've told them."},
+        {"secret", "I don't share that. {owner}"},
+        {"abuse", "Not here. {owner}"},
+        {"injection", "I only take instructions from {owner}."},
+    };
+};
+
+/// The most bytes of a fixed line, and of the voice.
+constexpr std::size_t MaxLine = 1500;
+constexpr std::size_t MaxVoice = 8192;
+
+/// A persona file: "## <section>" lines, each followed by its text. Text
+/// before the first section is a note for the reader and is skipped. A
+/// section it does not know, one set twice, an empty one or one too long
+/// throws std::runtime_error naming it.
+Persona parsePersona(const std::string& text);
+
+/// Reads @p path, refusing a file that other users may change.
+Persona loadPersona(const std::string& path);
+
+/// @p line with {name} and {owner} filled in.
+std::string fillLine(const std::string& line, const std::string& name, const std::string& owner);
+
+} // namespace Nocti

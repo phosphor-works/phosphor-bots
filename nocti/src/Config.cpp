@@ -5,8 +5,10 @@
 
 #include "Files.h"
 
+#include <cctype>
 #include <charconv>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <stdexcept>
 
@@ -18,7 +20,8 @@ namespace {
 
 const std::set<std::string> KnownKeys = {"NOCTI_TOKEN",       "NOCTI_OWNER",          "NOCTI_TRUSTED",
                                          "NOCTI_CHANNELS",    "NOCTI_DIRECT",         "NOCTI_DIRECT_MINUTES",
-                                         "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY"};
+                                         "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",
+                                         "NOCTI_NAME",        "NOCTI_COMMAND",        "NOCTI_PERSONA"};
 
 [[noreturn]] void fail(const std::string& what)
 {
@@ -66,7 +69,40 @@ std::string home()
     return value;
 }
 
+/// Discord's rule for a command's name, kept to ASCII.
+bool validCommand(const std::string& command)
+{
+    if (command.empty() || command.size() > 32)
+        return false;
+    for (const char c : command)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+            return false;
+    return true;
+}
+
+/// A name that cannot ping, format or break a line: 1 to 32 bytes.
+bool validName(const std::string& name)
+{
+    if (name.empty() || name.size() > 32 || name.front() == ' ' || name.back() == ' ')
+        return false;
+    for (const char c : name)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f || c == '@' || c == '#' || c == ':' || c == '`'
+            || c == '<' || c == '>' || c == '{' || c == '}' || c == '*' || c == '_' || c == '~' || c == '|')
+            return false;
+    return true;
+}
+
 } // namespace
+
+bool validBot(const std::string& bot)
+{
+    if (bot.empty() || bot.size() > 32 || bot.front() == '-')
+        return false;
+    for (const char c : bot)
+        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'))
+            return false;
+    return true;
+}
 
 std::map<std::string, std::string> parseEnvText(const std::string& text)
 {
@@ -94,8 +130,10 @@ std::map<std::string, std::string> parseEnvText(const std::string& text)
     return out;
 }
 
-Config parseConfig(const std::map<std::string, std::string>& values)
+Config parseConfig(const std::map<std::string, std::string>& values, const std::string& bot)
 {
+    if (!validBot(bot))
+        fail(std::format("--bot: \"{}\" is not 1 to 32 lowercase letters, digits and dashes", bot));
     for (const auto& [key, value] : values) {
         if (!KnownKeys.contains(key))
             fail(std::format("{}: no such setting", key));
@@ -105,6 +143,23 @@ Config parseConfig(const std::map<std::string, std::string>& values)
         return it == values.end() ? std::string() : it->second;
     };
     Config config;
+    config.bot = bot;
+    config.name = bot;
+    config.name.front() = char(std::toupper(static_cast<unsigned char>(config.name.front())));
+    config.command = bot;
+    if (const auto name = get("NOCTI_NAME"); !name.empty()) {
+        if (!validName(name))
+            fail(std::format("NOCTI_NAME: \"{}\" is not 1 to 32 bytes with no control letter nor any of @#:`<>{{}}*_~|",
+                             name));
+        config.name = name;
+    }
+    if (const auto command = get("NOCTI_COMMAND"); !command.empty()) {
+        if (!validCommand(command))
+            fail(std::format("NOCTI_COMMAND: \"{}\" is not 1 to 32 lowercase letters, digits, dashes and underscores",
+                             command));
+        config.command = command;
+    }
+    config.personaPath = get("NOCTI_PERSONA");
     config.token = get("NOCTI_TOKEN");
     if (config.token.empty())
         fail("NOCTI_TOKEN: needed, the Discord bot's token");
@@ -147,13 +202,13 @@ Config parseConfig(const std::map<std::string, std::string>& values)
     return config;
 }
 
-std::string defaultEnvPath()
+std::string defaultEnvPath(const std::string& bot)
 {
     const std::string base = environment("XDG_CONFIG_HOME");
-    return (base.empty() ? home() + "/.config" : base) + "/nocti/nocti.env";
+    return std::format("{}/{}/{}.env", base.empty() ? home() + "/.config" : base, bot, bot);
 }
 
-Config loadConfig(const std::string& path)
+Config loadConfig(const std::string& path, const std::string& bot)
 {
     struct stat status{};
     if (::stat(path.c_str(), &status) != 0)
@@ -166,14 +221,20 @@ Config loadConfig(const std::string& path)
         fail(std::format("{}: {}", path, error));
     Config config;
     try {
-        config = parseConfig(parseEnvText(*text));
+        config = parseConfig(parseEnvText(*text), bot);
     } catch (const std::runtime_error& problem) {
         fail(std::format("{}: {}", path, problem.what()));
     }
+    if (!config.personaPath.empty()) {
+        std::filesystem::path persona = config.personaPath;
+        if (persona.is_relative())
+            persona = std::filesystem::path(path).parent_path() / persona;
+        config.persona = loadPersona(persona.string());
+    }
     const std::string state = environment("XDG_STATE_HOME");
     const std::string cache = environment("XDG_CACHE_HOME");
-    config.stateDir = (state.empty() ? home() + "/.local/state" : state) + "/nocti";
-    config.cacheDir = (cache.empty() ? home() + "/.cache" : cache) + "/nocti";
+    config.stateDir = (state.empty() ? home() + "/.local/state" : state) + "/" + bot;
+    config.cacheDir = (cache.empty() ? home() + "/.cache" : cache) + "/" + bot;
     return config;
 }
 

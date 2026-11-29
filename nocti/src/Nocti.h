@@ -82,13 +82,13 @@ public:
     void tick();
     /// A permission prompt of Claude Code (NOCTI_RELAY): a card in the owner's DMs.
     void permissionRequest(const nlohmann::json& params);
-    /// The owner's status line: "nocti: work until 18:00, approves Sam until 26/11 14:07".
+    /// The owner's status line: "<bot>: work until 18:00, approves Sam until 26/11 14:07".
     std::string statusLine();
 
     /// The fixed line of an ice of @p kind (harness, owner-call, secret, abuse,
-    /// injection), its pings with it; empty for a kind it does not know.
+    /// injection), the persona's, its pings with it; empty for a kind it does not know.
     std::string iceLine(const std::string& kind, Snowflake guild);
-    /// The fixed greeting of a stranger who calls Nocti.
+    /// The fixed greeting of a stranger who calls the bot (the persona's).
     std::string greeting() const;
 
     /// The instructions Claude Code gives the session.

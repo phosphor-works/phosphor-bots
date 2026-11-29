@@ -21,7 +21,9 @@ fit each prompt.
 ## Overview
 
 The bots of phosphor-works, in C++20 with no Qt. Wisp is the project's Discord bot, and Glim files help
-forum posts as GitHub issues. Both run as FreeBSD packages in jails, and both build and test on Linux too.
+forum posts as GitHub issues. Both run as FreeBSD packages in jails, and both build and test on Linux too. Nocti
+puts a Claude Code session on Discord as a bot. It runs on the owner's machine as an MCP server on stdio, and one
+program runs more bots (`--bot ID`), each with its own persona.
 
 ## Layout
 
@@ -30,11 +32,13 @@ forum posts as GitHub issues. Both run as FreeBSD packages in jails, and both bu
 | `common/` | `bots_common`, namespace `Bots`: HTTP through libcurl, Discord's REST API and gateway, GitHub's REST API with ETags and as a GitHub App, Cloudflare Access JWTs, a small HTTP server, logging, the brand colors (`Brand.h`) |
 | `wisp/` | `wisp`, namespace `Wisp`: links the issues and pull requests a message names, keeps a card for each open pull request and issue, and posts pushes to a default branch and releases |
 | `glim/` | `glim`: files a help forum post as a GitHub issue when someone mentions it, adds what is new on the next mention, says in the post when the issue closes, and serves the staff API |
+| `nocti/` | `nocti`: a Claude Code session on Discord as a bot, an MCP server on stdio. `Persona` holds a bot's voice and fixed lines, `Config` its settings and folders, and `Bot` the gateway, the tools and the drafts |
+| `dist/` | `nocti.env.sample`, `nocti-statusline.sh` and `phee.persona.md`, the example persona |
 | `dist/freebsd/` | `build.sh`, and for each bot the package description, plist, rc script, post-install script and env sample |
-| `docs/` | `WISP.md` and `GLIM.md`: behavior, settings tables, install and security |
+| `docs/` | `WISP.md`, `GLIM.md` and `NOCTI.md`: behavior, settings tables, install and security |
 
-Each bot is a static `<bot>_core` library, the executable (installed to `libexec/`) and a `<bot>_tests` GoogleTest
-binary. A new bot is one more folder of this shape, added in the root `CMakeLists.txt`.
+Each bot is a static `<bot>_core` library, the executable (installed to `libexec/`, Nocti's to `bin/` because Claude
+Code starts it) and a `<bot>_tests` GoogleTest binary. A new bot is one more folder of this shape, added in the root `CMakeLists.txt`.
 
 ## Build and test
 
@@ -58,13 +62,15 @@ clang and libc++, the tests and the packages. CI does not build with Clang on Li
 
 ## Rules
 
-- A setting is an environment key with a default, read in the bot's `Config.cpp`. A `WISP_` or `GLIM_` key that the
-  bot does not know stops it, and the log names the key. A new key goes in `KnownKeys`, the settings table of its
-  `docs/` page and the `dist/freebsd/<bot>.env.sample`. The service reads the env file as shell, so a list
-  separates its items with commas and no spaces.
+- A setting is an environment key with a default, read in the bot's `Config.cpp`. A `WISP_`, `GLIM_` or `NOCTI_` key
+  that the bot does not know stops it, and the log names the key. A new key goes in `KnownKeys`, the settings table of
+  its `docs/` page and the `dist/freebsd/<bot>.env.sample` (Nocti's is `dist/nocti.env.sample`). The service reads
+  the env file as shell, so a list separates its items with commas and no spaces.
 - A message's look follows the Phosphor brand. The colors are in `common/src/Brand.h`, from `palette/phosphor.toml`
   of phosphor-works/branding.
-- `docs/*.md` and the package descriptions are user-facing text.
+- `docs/*.md`, the package descriptions and `dist/*.persona.md` are user-facing text.
+- Nocti names itself with `m_config.name`, its command with `m_config.command` and its files with `m_config.bot`,
+  never with a literal "Nocti". Its fixed lines come from the `Persona`.
 
 ### License
 
