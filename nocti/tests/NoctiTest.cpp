@@ -1021,6 +1021,7 @@ TEST(NoctiPersona, TheDefaultsAreNoctis)
     EXPECT_NE(text.find("as the bot Nocti"), std::string::npos);
     EXPECT_NE(text.find("<channel source=\"nocti\""), std::string::npos);
     EXPECT_EQ(text.find("<voice>"), std::string::npos) << "no persona, no voice";
+    EXPECT_NE(text.find("discord_react with \u2705 on the same message"), std::string::npos);
 }
 
 TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
@@ -1036,6 +1037,10 @@ TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
     const auto voice = text.find("<voice>\nShort and cute.\n</voice>");
     ASSERT_NE(voice, std::string::npos) << text;
     EXPECT_GT(voice, text.find("Never post secrets")) << "the voice comes after the rules";
+    const auto react = text.find("first, before any other work, discord_react with \U0001F440");
+    ASSERT_NE(react, std::string::npos) << "each message gets its reactions";
+    EXPECT_LT(react, voice) << "the reactions are a rule, before the voice";
+    EXPECT_NE(text.find("the reactions included"), std::string::npos) << "the voice does not drop them";
 }
 
 TEST(NoctiPersona, TheGreetingAndTheIceLineAreThePersonas)
