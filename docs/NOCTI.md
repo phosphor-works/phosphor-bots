@@ -238,6 +238,20 @@ In the Discord Developer Portal:
        https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=274877992000
 
 4. In the server's Privacy Settings, the owner lets its members send him DMs: the drafts go there.
+5. If you use `/nocti admins`, open that role in Server Settings, Roles, and turn on **Allow anyone to @mention this
+   role**. Without it, the ice line posts but the role gets no ping. The bot does not have Mention Everyone.
+
+It needs only the six permissions above and one privileged intent, Message Content. It needs no admin or manage
+permission, and no Attach Files: it reads attachments but uploads none.
+
+To change the permissions of a bot that is already in a server, do one of these:
+
+- Open the invite link again with the new `permissions`, and authorize it for the same server. Discord changes the
+  bot's own role. The bot stays in the server.
+- In Server Settings, Roles, edit the role with the bot's name, and save it.
+
+The URL Generator of the Developer Portal only makes a link and saves nothing. With the Install Link set to None, the
+portal shows no default install settings to save.
 
 ### Nocti
 
