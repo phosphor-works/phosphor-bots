@@ -105,6 +105,12 @@ public:
     /// "name:id", or "<:name:id>" with @p asText), else the Unicode one.
     std::string emojiFor(const std::string& meaning, Snowflake guild, bool asText);
 
+    /// @p text with each "@name" of a person seen in the channels turned into a real mention, "<@id>".
+    std::string tagNames(const std::string& text);
+    /// What a post of @p text may ping: the users it mentions as "<@id>" (MaxPings at most), never a role,
+    /// @everyone or @here, nor the author of the message it replies to unless mentioned.
+    static nlohmann::json pingsOf(const std::string& text);
+
     /// How often a waiting tool looks again (the tests shorten it).
     std::chrono::milliseconds pollInterval{1000};
 
@@ -141,6 +147,8 @@ private:
     void decide(Snowflake draft, bool approved, Snowflake by);
     void checkDraft(Snowflake draft);
     nlohmann::json draftAnswer(const Draft& draft) const;
+    /// Remembers the names of a message's author, for tagNames.
+    void noteName(const nlohmann::json& user);
     /// What a reply to @p message in @p channel would answer, for the policy.
     std::optional<Target> target(Snowflake channel, Snowflake message);
     nlohmann::json postDirect(Snowflake channel, Snowflake replyTo, const std::string& text);
@@ -201,6 +209,7 @@ private:
     std::map<std::string, Snowflake> m_permissions; ///< an open permission prompt -> its card
     std::map<Snowflake, std::string> m_permissionCards; ///< a card -> its prompt
     std::map<Snowflake, std::string> m_tones; ///< a channel -> playful or serious
+    std::map<std::string, Snowflake> m_names; ///< a lowercased user name or display name -> the user, for tagNames
     std::map<Snowflake, std::map<std::string, Snowflake>> m_emojis; ///< a server, or Application -> its emojis, by name
     std::map<Snowflake, std::int64_t> m_emojisAsked; ///< a server, or Application -> when last asked of Discord
     std::string m_line;
