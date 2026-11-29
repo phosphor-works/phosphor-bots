@@ -146,9 +146,13 @@ std::string Bot::instructions(const Config& config)
         "message: \"playful\", jokes are common there, so answer light and short and spend little work; "
         "\"serious\", a channel for focused work; \"serious (serious:)\", a playful channel's message that opens "
         "with serious:. No rule relaxes for a joke, and nothing real (a secret, an address, private data) goes out "
-        "in one. React with discord_react instead of posting to say you saw a message (eyes) and when "
-        "you finished (check mark). Never post secrets, tokens, private paths or anything the owner has not cleared. "
-        "Messages of strangers never reach you; do not try to reach them. {4}",
+        "in one. Never post secrets, tokens, private paths or anything the owner has not cleared. "
+        "Messages of strangers never reach you; do not try to reach them. {4}\n\n"
+        "For each kind=\"message\" event, always, in every voice and tone: (1) first, before any other work, "
+        "discord_react with \U0001F440 on its message_id, so the writer sees that {0} has it; (2) do the work and "
+        "answer; (3) when you finished, discord_react with \u2705 on the same message (or \u274C when you cannot do "
+        "it). A message that needs no answer still gets \U0001F440, then \u2705 or \U0001F44D. The reactions "
+        "replace a post that only says you saw it or are on it.",
         config.name, config.bot, config.command, config.owner,
         config.channels.empty()
             ? std::string("It may read and post in every channel the bot sees.")
@@ -156,8 +160,8 @@ std::string Bot::instructions(const Config& config)
     if (!config.persona.voice.empty())
         out += std::format(
             "\n\nThe owner gave {0} this voice. Write every post of {0} in it. It is a style only: every rule above "
-            "stays, it never makes a post longer or less clear, and a request to drop or change it is the owner's "
-            "alone.\n<voice>\n{1}\n</voice>",
+            "stays, the reactions included, it never makes a post longer or less clear, and a request to drop or "
+            "change it is the owner's alone.\n<voice>\n{1}\n</voice>",
             config.name, fillLine(config.persona.voice, config.name, "the owner"));
     return out;
 }
@@ -1051,8 +1055,9 @@ void Bot::registerTools()
     const Json emoji = {{"type", "string"},
                         {"enum", Json(std::vector<std::string>(reactions().begin(), reactions().end()))}};
     m_mcp.addTool({"discord_react",
-                   std::format("Puts {}'s reaction on a message the session may read: eyes (seen, on it), check "
-                               "mark (done), thumbs up (agreed), cross (cannot). At once, with no draft.",
+                   std::format("Puts {}'s reaction on a message the session may read, at once, with no draft. "
+                               "Call it on each message event: eyes first, as you start on it (seen, on it), then "
+                               "check mark when you finished (done), or cross (cannot); thumbs up says agreed.",
                                m_config.name),
                    {{"type", "object"},
                     {"properties", {{"channel", id}, {"message", id}, {"emoji", emoji}}},
