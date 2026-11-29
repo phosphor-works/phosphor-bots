@@ -94,6 +94,9 @@ public:
 
     /// The instructions Claude Code gives the session.
     static std::string instructions(const Config& config);
+    /// The most bytes the instructions may have: Claude Code shows the model the first 4096 characters of a
+    /// server's instructions and cuts the rest, so a bot whose persona makes them longer does not start.
+    static constexpr std::size_t MaxInstructions = 4000;
     /// What discord_react takes: a meaning (seen, done, agreed, cannot) or its Unicode emoji.
     static const std::vector<std::string>& reactionInputs();
     /// The meaning of @p emoji, a meaning or its Unicode emoji; empty for another.
