@@ -1335,9 +1335,10 @@ std::optional<Target> Bot::target(Snowflake channel, Snowflake message)
     out.caution =
         !out.own && !Preharness::inbound(result.body.value("content", ""), out.level == Level::Owner).cautions.empty();
     out.ownerDm = channel == ownerDm();
-    out.dm = out.ownerDm || !result.body.contains("guild_id");
-    if (const auto info = channelInfo(channel))
-        out.dm = out.dm || info->type == 1;
+    // A message of the REST API carries no guild_id: the channel's type says
+    // whether it is a DM. One Nocti cannot see counts as one, so its post is a draft.
+    const auto info = channelInfo(channel);
+    out.dm = out.ownerDm || !info || isDm(*info);
     return out;
 }
 
@@ -1359,7 +1360,7 @@ Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& te
     }
     const auto answering = target(channel, replyTo);
     if (!answering) {
-        if (const auto info = channelInfo(channel); info && info->type == 1 && channel != ownerDm())
+        if (const auto info = channelInfo(channel); info && isDm(*info) && channel != ownerDm())
             throw ToolError("a DM other than the owner's: send it as a draft");
     }
     {
@@ -1501,7 +1502,9 @@ Json Bot::freeze(const Json& arguments)
     const Snowflake author = idOf(target.body.contains("author") ? target.body["author"] : Json(), "id");
     if (!author || author == m_me)
         throw ToolError(std::format("that message has no author {} may ice", m_config.name));
-    return ice(channel, idOf(target.body, "guild_id"), message, author, kind);
+    // The REST API's message has no guild_id: the channel has it.
+    const auto info = channelInfo(channel);
+    return ice(channel, info ? info->guild : 0, message, author, kind);
 }
 
 void Bot::loadExtras()
@@ -1597,7 +1600,7 @@ Bot::Made Bot::makeDraft(Snowflake channel, Snowflake replyTo, const std::string
         approverUntil = m_away.approverUntil();
         away = m_away.away();
     }
-    std::string where = info->type == 1 ? "a DM" : std::format("<#{}>", channel);
+    std::string where = isDm(*info) ? "a DM" : std::format("<#{}>", channel);
     if (replyTo)
         where += std::format(", replying to [this message]({})", link(info->guild, channel, replyTo));
     // Sends one card with its two reactions; the message's id, or 0 and why not.
