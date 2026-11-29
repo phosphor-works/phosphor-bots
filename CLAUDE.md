@@ -38,7 +38,8 @@ program runs more bots (`--bot ID`), each with its own persona.
 | `docs/` | `WISP.md`, `GLIM.md` and `NOCTI.md`: behavior, settings tables, install and security |
 
 Each bot is a static `<bot>_core` library, the executable (installed to `libexec/`, Nocti's to `bin/` because Claude
-Code starts it) and a `<bot>_tests` GoogleTest binary. A new bot is one more folder of this shape, added in the root `CMakeLists.txt`.
+Code starts it) and a `<bot>_tests` GoogleTest binary. A new bot is one more folder of this shape, added in the root
+`CMakeLists.txt`.
 
 ## Build and test
 
