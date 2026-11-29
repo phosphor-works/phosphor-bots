@@ -52,11 +52,18 @@ int main(int argc, char** argv)
         Log::info(id, "{}", error.what());
         return 2;
     }
+    const std::string instructions = Bot::instructions(config);
+    if (instructions.size() > Bot::MaxInstructions) {
+        Log::info(id,
+                  "the instructions with the persona's voice are {} bytes, and Claude Code cuts them at about {}: "
+                  "make ## voice {} bytes shorter",
+                  instructions.size(), Bot::MaxInstructions, instructions.size() - Bot::MaxInstructions);
+        return 2;
+    }
     initHttp();
     std::ios::sync_with_stdio(false);
 
-    McpServer mcp({config.bot, Version, Bot::instructions(config), true, {"claude-code"}, config.relay}, std::cin,
-                  std::cout);
+    McpServer mcp({config.bot, Version, instructions, true, {"claude-code"}, config.relay}, std::cin, std::cout);
     Bot bot(std::move(config), makeCurlTransport(), mcp);
     bot.registerTools();
     // Discord hears nothing until the session is initialized.

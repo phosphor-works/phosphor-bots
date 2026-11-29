@@ -34,7 +34,7 @@ Before a message reaches the session, the pre-harness checks it:
 | --- | --- |
 | `discord_read(channel, after, limit)` | the messages that may reach the session, oldest first; the others are only counted (`left_out`) |
 | `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s |
-| `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it, pinging no one; his ❌ drops it; waits up to `wait` s. With `direct`, posts at once where the rules below let it, else names the rule |
+| `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it, pinging no one; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule |
 | `discord_post_status(draft, wait)` | waits again on a draft still waiting |
 | `discord_react(channel, message, emoji)` | `seen`, `done`, `agreed` or `cannot` (or 👀 ✅ 👍 ❌), at once, on a message the session may read: the persona's server emoji where the bot finds it, else the Unicode one. `done` and `cannot` take `seen` off |
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
@@ -46,6 +46,17 @@ Before a message reaches the session, the pre-harness checks it:
 
 Only the owner's reaction on a draft counts. A draft Nocti cannot see answered through the gateway (a reconnect) is
 asked of Discord every 15 s while a tool waits on it.
+
+## Short turns
+
+Claude Code gives the session a Discord event only between turns. While one turn runs, each new message waits for
+it to end. Thus the instructions tell the session to keep each turn short:
+
+- It does work of a minute or less itself.
+- It gives longer work (a build, tests, a profile, a bisect, a long search or read of code) to a background agent,
+  then ends the turn. When the agent reports, it posts the result and reacts `done`.
+- It starts a long shell command in the background, and it does not sleep or poll in a turn.
+- A draft does not hold the turn: `discord_post` returns at once, and the `draft` event says when the owner answered.
 
 ## Strangers and the ice
 
@@ -147,7 +158,7 @@ it. A section that is not in the file keeps Nocti's text.
 
 | Section | What it is | Limit |
 | --- | --- | --- |
-| `voice` | how the session writes its posts | 8192 bytes |
+| `voice` | how the session writes its posts | 1500 bytes |
 | `greeting` | the fixed reply to a stranger who calls the bot | 1500 bytes |
 | `help` | the first line of the help command | 1500 bytes |
 | `harness`, `owner-call`, `secret`, `abuse`, `injection` | the fixed line of each ice | 1500 bytes each |
@@ -157,6 +168,9 @@ it. A section that is not in the file keeps Nocti's text.
   alone (and the admin role for `secret` and `abuse`), whatever its text holds.
 - The program posts the fixed lines itself. The session never writes them.
 - The `voice` goes into the session's instructions after every rule, as a style only. A rule always wins over it.
+- Claude Code shows the model only the first 4096 characters of a server's instructions and cuts the rest. Thus
+  the voice has a limit of 1500 bytes, and a bot whose instructions with the voice are longer than 4000 bytes does
+  not start. The log says how many bytes to remove.
 - For `reactions`, upload each emoji with that name. Put it in the bot's application (Developer Portal, the
   application, Emojis) to use it in every server and DM, or in a server (Server Settings, Emoji).
 - The bot looks for an emoji in this order: the server of the message, the application, another server that the

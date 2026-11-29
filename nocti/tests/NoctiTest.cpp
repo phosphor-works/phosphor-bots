@@ -1035,7 +1035,7 @@ TEST(NoctiPersona, TheDefaultsAreNoctis)
     EXPECT_NE(text.find("as the bot Nocti"), std::string::npos);
     EXPECT_NE(text.find("<channel source=\"nocti\""), std::string::npos);
     EXPECT_EQ(text.find("<voice>"), std::string::npos) << "no persona, no voice";
-    EXPECT_NE(text.find("discord_react done on the same message (it takes seen off)"), std::string::npos);
+    EXPECT_NE(text.find("discord_react done (it takes seen off)"), std::string::npos);
 }
 
 TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
@@ -1051,10 +1051,10 @@ TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
     const auto voice = text.find("<voice>\nShort and cute.\n</voice>");
     ASSERT_NE(voice, std::string::npos) << text;
     EXPECT_GT(voice, text.find("Never post secrets")) << "the voice comes after the rules";
-    const auto react = text.find("first, before any other work, discord_react seen");
+    const auto react = text.find("(1) first, discord_react seen on it");
     ASSERT_NE(react, std::string::npos) << "each message gets its reactions";
     EXPECT_LT(react, voice) << "the reactions are a rule, before the voice";
-    EXPECT_NE(text.find("the reactions included"), std::string::npos) << "the voice does not drop them";
+    EXPECT_NE(text.find("every rule above stays"), std::string::npos) << "the voice does not drop them";
 }
 
 TEST(NoctiPersona, TheGreetingAndTheIceLineAreThePersonas)
@@ -1227,4 +1227,39 @@ TEST(NoctiReactions, TheApplicationsOwnEmojisServeEveryServer)
     w.bot->quick({{"channel", std::to_string(OwnerDm)}, {"reply_to", dm["id"]}, {"emoji", "done"}});
     EXPECT_EQ(w.posted.back().second["content"], "<:phee_done:7002>") << "in a DM, the application's";
     EXPECT_EQ(w.appEmojiAsks, 1) << "kept, not asked again";
+}
+
+TEST(NoctiPersona, TheInstructionsKeepTurnsShortAndFitClaudeCode)
+{
+    Config config;
+    config.owner = Owner;
+    config.channels = {1, 2, 3};
+    std::ifstream file(NOCTI_DIST_DIR "/phee.persona.md");
+    std::stringstream example;
+    example << file.rdbuf();
+    config.persona = parsePersona(example.str());
+    config.name = "Phee";
+    const std::string text = Bot::instructions(config);
+    EXPECT_LE(text.size(), Bot::MaxInstructions) << "Claude Code cuts what passes 4096 characters";
+    EXPECT_NE(text.find("</voice>"), std::string::npos) << "the voice reaches the model whole";
+    EXPECT_NE(text.find("Keep each turn short"), std::string::npos);
+    EXPECT_NE(text.find("background agent (Agent, run_in_background: true)"), std::string::npos);
+    EXPECT_NE(text.find("do not wait for it"), std::string::npos) << "a draft does not hold the turn";
+    // The longest voice a persona may have still fits.
+    config.persona.voice = std::string(MaxVoice, 'v');
+    EXPECT_LE(Bot::instructions(config).size(), Bot::MaxInstructions);
+}
+
+TEST(Nocti, ADraftReturnsAtOnceByDefault)
+{
+    World w;
+    const auto start = std::chrono::steady_clock::now();
+    const Json answer = w.bot->post({{"channel", std::to_string(General)}, {"text", "Release notes are up."}});
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+    EXPECT_EQ(answer["status"], "waiting");
+    ownerReacts(w, std::stoull(answer["draft"].get<std::string>()), "\u2705");
+    const auto events = w.events();
+    ASSERT_FALSE(events.empty());
+    EXPECT_EQ(events.back()["meta"]["kind"], "draft") << "the event says when he answered";
+    EXPECT_EQ(events.back()["meta"]["status"], "sent");
 }

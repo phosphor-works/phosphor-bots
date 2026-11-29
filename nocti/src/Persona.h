@@ -53,7 +53,7 @@ inline const std::map<std::string, std::string>& reactionMeanings()
 
 /// The most bytes of a fixed line, and of the voice.
 constexpr std::size_t MaxLine = 1500;
-constexpr std::size_t MaxVoice = 8192;
+constexpr std::size_t MaxVoice = 1500; // the instructions must stay under Bot::MaxInstructions
 
 /// A persona file: "## <section>" lines, each followed by its text. Text
 /// before the first section is a note for the reader and is skipped. A
