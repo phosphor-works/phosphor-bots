@@ -157,9 +157,11 @@ it. A section that is not in the file keeps Nocti's text.
   alone (and the admin role for `secret` and `abuse`), whatever its text holds.
 - The program posts the fixed lines itself. The session never writes them.
 - The `voice` goes into the session's instructions after every rule, as a style only. A rule always wins over it.
-- For `reactions`, upload each emoji to the server with that name (Server Settings, Emoji). The bot learns a
-  server's emojis from the gateway, and asks Discord again at most once in 5 minutes for one it does not find. It
-  can also use an emoji of another server that it is in. Where it finds no emoji, it reacts with the Unicode one.
+- For `reactions`, upload each emoji with that name. Put it in the bot's application (Developer Portal, the
+  application, Emojis) to use it in every server and DM, or in a server (Server Settings, Emoji).
+- The bot looks for an emoji in this order: the server of the message, the application, another server that the
+  bot is in. It learns the servers' emojis from the gateway. It asks Discord for a list again, at most once in 5
+  minutes, when it does not find a name. Where it finds no emoji, it reacts with the Unicode one.
 - A section that the bot does not know, a section set twice, an empty section or one past its limit stops the bot,
   and the log names it. A persona file that other users may change also stops it, because its voice steers the session.
 

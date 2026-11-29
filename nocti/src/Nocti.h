@@ -127,8 +127,11 @@ private:
     void message(const nlohmann::json& data);
     void reaction(const nlohmann::json& data);
     void interaction(const nlohmann::json& data);
-    /// Keeps a server's emojis, by name, from GUILD_CREATE or GUILD_EMOJIS_UPDATE.
+    /// Keeps the emojis, by name, of a server (GUILD_CREATE, GUILD_EMOJIS_UPDATE, its REST list) or of
+    /// the application (@p guild Application, its REST list).
     void keepEmojis(Snowflake guild, const nlohmann::json& emojis);
+    /// The key of the application's own emojis among the servers' (no server has id 0).
+    static constexpr Snowflake Application = 0;
     /// The message @p message of @p channel, when the session may act on it: not a draft, not a stranger's.
     nlohmann::json actionable(Snowflake channel, Snowflake message);
     void registerCommands(Snowflake guild);
@@ -195,8 +198,8 @@ private:
     std::map<std::string, Snowflake> m_permissions; ///< an open permission prompt -> its card
     std::map<Snowflake, std::string> m_permissionCards; ///< a card -> its prompt
     std::map<Snowflake, std::string> m_tones; ///< a channel -> playful or serious
-    std::map<Snowflake, std::map<std::string, Snowflake>> m_emojis; ///< a server -> its emojis, by name
-    std::map<Snowflake, std::int64_t> m_emojisAsked; ///< a server -> when its emojis were last asked of Discord
+    std::map<Snowflake, std::map<std::string, Snowflake>> m_emojis; ///< a server, or Application -> its emojis, by name
+    std::map<Snowflake, std::int64_t> m_emojisAsked; ///< a server, or Application -> when last asked of Discord
     std::string m_line;
     std::int64_t m_lineWritten = 0;
     std::thread m_ticker;
