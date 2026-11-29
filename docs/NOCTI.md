@@ -34,7 +34,7 @@ Before a message reaches the session, the pre-harness checks it:
 | --- | --- |
 | `discord_read(channel, after, limit)` | the messages that may reach the session, oldest first; the others are only counted (`left_out`) |
 | `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s |
-| `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it, pinging no one; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule |
+| `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule |
 | `discord_post_status(draft, wait)` | waits again on a draft still waiting |
 | `discord_react(channel, message, emoji)` | `seen`, `done`, `agreed` or `cannot` (or 👀 ✅ 👍 ❌), at once, on a message the session may read: the persona's server emoji where the bot finds it, else the Unicode one. `done` and `cannot` take `seen` off |
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
@@ -46,6 +46,16 @@ Before a message reaches the session, the pre-harness checks it:
 
 Only the owner's reaction on a draft counts. A draft Nocti cannot see answered through the gateway (a reconnect) is
 asked of Discord every 15 s while a tool waits on it.
+
+## Mentions
+
+A post pings only the users it mentions as `<@user id>`, 5 at most. It never pings `@everyone`, `@here` or a role,
+and a reply does not ping the author of the message it answers unless the post mentions them. A draft in the
+owner's DMs pings no one.
+
+Discord makes no mention of a plain `@name`. Thus, before a post goes out or becomes a draft, the bot changes each
+`@name` of a person it saw write in its channels into `<@user id>`. It compares the user name and the display name,
+without case. It does not change a name inside `code`, a name it does not know, or a name with a space.
 
 ## Short turns
 

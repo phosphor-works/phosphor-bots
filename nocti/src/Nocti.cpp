@@ -34,6 +34,8 @@ constexpr auto DraftRecheck = std::chrono::seconds(15);
 constexpr auto TickEvery = std::chrono::seconds(5);
 constexpr int Silent = 1 << 12; // Discord's SUPPRESS_NOTIFICATIONS: a message that wakes no one
 constexpr std::size_t Preview = 80; // bytes of a held post the summary shows
+constexpr std::size_t MaxPings = 5; // users one post may ping
+constexpr std::size_t KeptNames = 2000; // names remembered for tagNames
 const std::string Approve = "✅"; // ✅
 const std::string Refuse = "❌"; // ❌
 
@@ -227,7 +229,8 @@ std::string Bot::instructions(const Config& config)
         "Answer with discord_post (channel, text, reply_to=message_id). Without direct it is a draft for the "
         "owner's check mark in his DMs, so write it as the post itself; it returns at once, and kind=\"draft\" says "
         "when he answered: do not wait for it. With direct=true it goes at once where the reply attribute lets it, "
-        "else the tool names the rule. While he is away (/{2} mode; the mode attribute) a post waits, and "
+        "else the tool names the rule. Mention someone as <@author_id>: it pings them (5 at most); a plain @name "
+        "is made one where {0} knows the name. While he is away (/{2} mode; the mode attribute) a post waits, and "
         "discord_cancel takes it back by its mark. tone is his hint about a channel: playful is light, short and "
         "little work, serious is focused work; no rule relaxes for a joke. Never post secrets, tokens, private "
         "paths or anything the owner has not cleared.\n\n"
@@ -498,6 +501,7 @@ void Bot::message(const Json& data)
     const bool dm = !data.contains("guild_id");
     if (!dm && !mayUse(channel))
         return;
+    noteName(author);
     // The owner's answer to a permission prompt, in his DMs: to Claude Code, never to the session.
     if (m_config.relay && dm && authorId == m_config.owner) {
         static const std::regex answer(R"(^\s*(y|yes|n|no)\s+([a-km-z]{5})\s*$)", std::regex::icase);
@@ -692,8 +696,7 @@ void Bot::decide(Snowflake id, bool approved, Snowflake by)
     const std::string who = owner ? std::string("the owner") : std::format("<@{}>, the approver,", by);
     Json card;
     if (approved) {
-        Json body = {{"content", draft.text},
-                     {"allowed_mentions", {{"parse", Json::array()}, {"replied_user", false}}}};
+        Json body = {{"content", draft.text}, {"allowed_mentions", pingsOf(draft.text)}};
         if (draft.replyTo)
             body["message_reference"] = {{"message_id", std::to_string(draft.replyTo)}, {"fail_if_not_exists", false}};
         const DiscordResult result = rest("POST", std::format("/channels/{}/messages", draft.channel), body);
@@ -1290,7 +1293,8 @@ Json Bot::post(const Json& arguments)
 {
     const Snowflake channel = argumentId(arguments, "channel");
     const Snowflake replyTo = argumentId(arguments, "reply_to", false);
-    const std::string text = arguments.value("text", "");
+    // "@name" is no mention on Discord: make it one where the name is known, before the owner sees the draft.
+    const std::string text = tagNames(arguments.value("text", ""));
     // The draft event says when the owner answered: by default the session does not wait for it.
     const int seconds = argumentSeconds(arguments, "wait", 0, 0, 600);
     if (text.empty())
@@ -1358,6 +1362,85 @@ Json Bot::postStatus(const Json& arguments)
             nextCheck = std::chrono::steady_clock::now() + DraftRecheck;
         }
     }
+}
+
+void Bot::noteName(const Json& user)
+{
+    const Snowflake id = idOf(user, "id");
+    if (!id || !user.is_object())
+        return;
+    const std::lock_guard lock(m_mutex);
+    for (const char* key : {"username", "global_name"}) {
+        if (!user.contains(key) || !user[key].is_string())
+            continue;
+        std::string name = user[key].get<std::string>();
+        for (char& c : name)
+            c = char(std::tolower(static_cast<unsigned char>(c)));
+        if (name.empty() || name.find(' ') != std::string::npos)
+            continue; // "@two words" cannot be told from a mention and a word
+        if (m_names.size() >= KeptNames && !m_names.contains(name))
+            m_names.erase(m_names.begin());
+        m_names[name] = id;
+    }
+}
+
+std::string Bot::tagNames(const std::string& text)
+{
+    // Outside `code` only: split on backticks, and change the even pieces.
+    static const std::regex at(R"((^|[\s(\[,;:!?])@([A-Za-z0-9_.]{2,32}))");
+    std::string out;
+    std::size_t from = 0;
+    bool code = false;
+    while (from <= text.size()) {
+        const auto tick = text.find('`', from);
+        const std::string piece = text.substr(from, tick == std::string::npos ? std::string::npos : tick - from);
+        if (code) {
+            out += piece;
+        } else {
+            std::string done;
+            auto last = piece.cbegin();
+            for (std::sregex_iterator it(piece.begin(), piece.end(), at), end; it != end; ++it) {
+                const std::smatch& match = *it;
+                std::string name = match[2].str();
+                while (!name.empty() && name.back() == '.')
+                    name.pop_back(); // "@xmatyo5." ends a sentence
+                std::string key = name;
+                for (char& c : key)
+                    c = char(std::tolower(static_cast<unsigned char>(c)));
+                Snowflake id = 0;
+                {
+                    const std::lock_guard lock(m_mutex);
+                    if (const auto known = m_names.find(key); known != m_names.end())
+                        id = known->second;
+                }
+                done.append(last, match[0].first);
+                done += match[1].str();
+                done += id ? std::format("<@{}>", id) : "@" + name;
+                done.append(match[2].first + std::ptrdiff_t(name.size()), match[0].second);
+                last = match[0].second;
+            }
+            done.append(last, piece.cend());
+            out += done;
+        }
+        if (tick == std::string::npos)
+            break;
+        out += '`';
+        from = tick + 1;
+        code = !code;
+    }
+    return out;
+}
+
+Json Bot::pingsOf(const std::string& text)
+{
+    static const std::regex mention(R"(<@!?([0-9]{1,20})>)");
+    Json users = Json::array();
+    for (std::sregex_iterator it(text.begin(), text.end(), mention), end; it != end && users.size() < MaxPings; ++it) {
+        const std::string id = (*it)[1].str();
+        if (std::find(users.begin(), users.end(), id) == users.end())
+            users.push_back(id);
+    }
+    return {{"parse", Json::array()}, {"users", users}, {"replied_user", false}};
 }
 
 Json Bot::actionable(Snowflake channel, Snowflake message)
@@ -1546,7 +1629,7 @@ Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& te
                             + (m_away.away() ? ". The owner is away: without direct it waits for him."
                                              : ". Send it as a draft (without direct)."));
     }
-    Json body = {{"content", text}, {"allowed_mentions", {{"parse", Json::array()}, {"replied_user", false}}}};
+    Json body = {{"content", text}, {"allowed_mentions", pingsOf(text)}};
     if (replyTo)
         body["message_reference"] = {{"message_id", std::to_string(replyTo)}, {"fail_if_not_exists", false}};
     const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel), body);
@@ -1857,7 +1940,7 @@ Json Bot::cancel(const Json& arguments)
 
 void Bot::postQueued(const Waiting& waiting)
 {
-    Json body = {{"content", waiting.text}, {"allowed_mentions", {{"parse", Json::array()}, {"replied_user", false}}}};
+    Json body = {{"content", waiting.text}, {"allowed_mentions", pingsOf(waiting.text)}};
     if (waiting.replyTo)
         body["message_reference"] = {{"message_id", std::to_string(waiting.replyTo)}, {"fail_if_not_exists", false}};
     const DiscordResult result = rest("POST", std::format("/channels/{}/messages", waiting.channel), body);

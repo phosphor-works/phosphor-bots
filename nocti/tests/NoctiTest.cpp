@@ -1279,3 +1279,51 @@ TEST(Nocti, ADraftReturnsAtOnceByDefault)
     EXPECT_EQ(events.back()["meta"]["kind"], "draft") << "the event says when he answered";
     EXPECT_EQ(events.back()["meta"]["status"], "sent");
 }
+
+TEST(NoctiMentions, AKnownAtNameBecomesAMentionThatPings)
+{
+    World w;
+    w.say(w.messageOf(Trusted, "the build broke", General)); // user200 speaks in the channel
+    const Json asks = w.say(w.messageOf(Owner, "<@900> who broke it?", General, true));
+    const Json sent = w.bot->post({{"channel", std::to_string(General)},
+                                   {"reply_to", asks["id"]},
+                                   {"direct", true},
+                                   {"text", "@user200, it was the last merge. Ask @nobody. @USER200."}});
+    ASSERT_EQ(sent["status"], "sent");
+    const Json& body = w.posted.back().second;
+    EXPECT_EQ(body["content"], "<@200>, it was the last merge. Ask @nobody. <@200>.") << "case does not matter";
+    EXPECT_EQ(body["allowed_mentions"]["users"], Json::array({"200"}));
+    EXPECT_EQ(body["allowed_mentions"]["parse"], Json::array()) << "never @everyone, @here or a role";
+    EXPECT_FALSE(body["allowed_mentions"]["replied_user"]);
+}
+
+TEST(NoctiMentions, CodeAnAddressAndEveryoneStayAsWritten)
+{
+    World w;
+    w.say(w.messageOf(Trusted, "hi", General));
+    EXPECT_EQ(w.bot->tagNames("run `ping @user200` and mail me@user200 ok"),
+              "run `ping @user200` and mail me@user200 ok");
+    EXPECT_EQ(w.bot->tagNames("```\n@user200\n``` then @user200"), "```\n@user200\n``` then <@200>");
+    EXPECT_EQ(w.bot->tagNames("@everyone @here"), "@everyone @here");
+}
+
+TEST(NoctiMentions, FivePingsAtMostAndNeverARole)
+{
+    const Json pings = Bot::pingsOf("<@&777> <@1> <@!2> <@3> <@1> <@4> <@5> <@6>");
+    EXPECT_EQ(pings["users"], Json::array({"1", "2", "3", "4", "5"}));
+    EXPECT_EQ(pings["parse"], Json::array());
+    EXPECT_FALSE(pings.contains("roles"));
+}
+
+TEST(NoctiMentions, ADraftCarriesTheMentionAndPingsOnTheCheckMark)
+{
+    World w;
+    w.say(w.messageOf(Trusted, "hi", General));
+    const Json draft = w.bot->post({{"channel", std::to_string(General)}, {"text", "thanks @user200!"}});
+    const Snowflake id = std::stoull(draft["draft"].get<std::string>());
+    EXPECT_EQ(w.posted.back().second["content"], "thanks <@200>!") << "the owner sees the real mention";
+    EXPECT_EQ(w.posted.back().second["allowed_mentions"]["parse"], Json::array()) << "the draft pings no one";
+    ownerReacts(w, id, "✅");
+    EXPECT_EQ(w.posted.back().first, General);
+    EXPECT_EQ(w.posted.back().second["allowed_mentions"]["users"], Json::array({"200"}));
+}
