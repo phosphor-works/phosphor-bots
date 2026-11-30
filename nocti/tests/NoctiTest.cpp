@@ -112,7 +112,7 @@ struct World
         if (r.url.starts_with("https://cdn.discordapp.com/"))
             return {200, {}, "the file's bytes", {}};
         const std::string path = r.url.substr(std::string("https://discord.com/api/v10").size());
-        const Json body = r.body.empty() ? Json() : Json::parse(r.body);
+        const Json body = r.body.empty() ? Json() : bodyOf(r);
         if (path == "/users/@me/channels")
             return json(
                 {{"id", std::to_string(body.value("recipient_id", "") == std::to_string(Owner) ? OwnerDm : ApproverDm)},
@@ -187,6 +187,39 @@ struct World
             return json(list);
         }
         return json({{"message", "unknown"}}, 404);
+    }
+
+    /// The JSON of a request; a multipart one's payload_json, with its files
+    /// under "_files" as {name, bytes}.
+    static Json bodyOf(const HttpRequest& r)
+    {
+        const auto type = std::find_if(r.headers.begin(), r.headers.end(), [](const std::string& h) {
+            return h.starts_with("Content-Type: multipart");
+        });
+        if (type == r.headers.end())
+            return Json::parse(r.body);
+        const std::string boundary = "--" + type->substr(type->find("boundary=") + 9);
+        Json body;
+        Json files = Json::array();
+        std::size_t at = r.body.find(boundary);
+        while (at != std::string::npos) {
+            const std::size_t start = at + boundary.size();
+            if (r.body.compare(start, 2, "--") == 0)
+                break;
+            const std::size_t head = r.body.find("\r\n\r\n", start);
+            const std::size_t next = r.body.find(boundary, head);
+            const std::string headers = r.body.substr(start, head - start);
+            const std::string content = r.body.substr(head + 4, next - head - 6);
+            if (headers.find("name=\"payload_json\"") != std::string::npos) {
+                body = Json::parse(content);
+            } else {
+                const std::size_t name = headers.find("filename=\"") + 10;
+                files.push_back({{"name", headers.substr(name, headers.find('"', name) - name)}, {"bytes", content}});
+            }
+            at = next;
+        }
+        body["_files"] = files;
+        return body;
     }
 
     static std::vector<std::string> split(const std::string& path)
@@ -1326,4 +1359,109 @@ TEST(NoctiMentions, ADraftCarriesTheMentionAndPingsOnTheCheckMark)
     ownerReacts(w, id, "✅");
     EXPECT_EQ(w.posted.back().first, General);
     EXPECT_EQ(w.posted.back().second["allowed_mentions"]["users"], Json::array({"200"}));
+}
+
+namespace {
+
+/// A file in the world's own folder, for a post to carry.
+std::string fileIn(const World& w, const std::string& name, const std::string& bytes)
+{
+    const auto folder = w.state / "out";
+    std::filesystem::create_directories(folder);
+    const auto path = folder / name;
+    std::ofstream(path, std::ios::binary) << bytes;
+    return path.string();
+}
+
+} // namespace
+
+TEST(NoctiFiles, ADraftCarriesItsFilesToTheOwnerAndThenToTheChannel)
+{
+    World w;
+    const std::string bytes = std::string("\x89PNG\r\n\x1a\n\0rest", 13);
+    const std::string picture = fileIn(w, "phee.png", bytes);
+    Json answer;
+    std::thread posting([&] {
+        answer = w.bot->post({{"channel", GeneralId}, {"text", "Here she is."}, {"files", {picture}}, {"wait", 30}});
+    });
+    const Snowflake draft = waitForDraft(w);
+    ASSERT_TRUE(draft);
+    const auto drafts = postedTo(w, OwnerDm);
+    ASSERT_EQ(drafts.size(), 1u);
+    ASSERT_EQ(drafts[0]["_files"].size(), 1u) << "the owner sees the file";
+    EXPECT_EQ(drafts[0]["attachments"][0]["filename"], "phee.png");
+    std::filesystem::remove(picture); // what posts is what the owner saw
+    ownerReacts(w, draft, "✅");
+    posting.join();
+    EXPECT_EQ(answer["status"], "sent");
+    const Json& body = w.posted.back().second;
+    EXPECT_EQ(w.posted.back().first, General);
+    EXPECT_EQ(body["content"], "Here she is.");
+    ASSERT_EQ(body["_files"].size(), 1u);
+    EXPECT_EQ(body["_files"][0]["name"], "phee.png");
+    EXPECT_EQ(body["_files"][0]["bytes"], bytes);
+}
+
+TEST(NoctiFiles, AFileAloneIsAPost)
+{
+    World w;
+    const Json question = w.say(w.messageOf(Owner, "<@900> the log?", General, true));
+    const Json answer = w.bot->post({{"channel", GeneralId},
+                                     {"reply_to", question["id"]},
+                                     {"files", {fileIn(w, "build.log", "all green\n")}},
+                                     {"direct", true}});
+    EXPECT_EQ(answer["status"], "sent");
+    EXPECT_EQ(w.posted.back().second["_files"][0]["bytes"], "all green\n");
+    EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", Json::array()}}), ToolError) << "text or files";
+}
+
+TEST(NoctiFiles, KeysAndSettingsNeverGo)
+{
+    World w;
+    for (const std::string name : {"id_ed25519", "phee.env", ".env.local", "server.pem", ".netrc"}) {
+        EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"text", "x"}, {"files", {fileIn(w, name, "k")}}}), ToolError)
+            << name;
+    }
+    std::filesystem::create_directories(w.state / "state");
+    std::ofstream(w.state / "state" / "away.json") << "{}";
+    EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {(w.state / "state" / "away.json").string()}}}),
+                 ToolError)
+        << "the bot's own state";
+    const auto link = w.state / "out" / "innocent.txt";
+    std::filesystem::create_symlink(w.state / "out" / "server.pem", link);
+    EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {link.string()}}}), ToolError) << "a link to a key";
+    EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {"out/relative.txt"}}}), ToolError);
+    EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {"/no/such/file"}}}), ToolError);
+    EXPECT_EQ(w.count(OwnerDm), 0u) << "nothing went";
+}
+
+TEST(NoctiFiles, DirectATextFilePassesTheOutboundRules)
+{
+    World w;
+    const Json question = w.say(w.messageOf(Owner, "<@900> the config?", General, true));
+    try {
+        w.bot->post({{"channel", GeneralId},
+                     {"text", "Here."},
+                     {"reply_to", question["id"]},
+                     {"files", {fileIn(w, "notes.txt", "it runs on 10.17.0.7\n")}},
+                     {"direct", true}});
+        FAIL() << "posted";
+    } catch (const ToolError& error) {
+        EXPECT_NE(std::string(error.what()).find("private-address"), std::string::npos) << error.what();
+    }
+    EXPECT_EQ(w.count(General), 1u);
+}
+
+TEST(NoctiFiles, AHeldPostKeepsItsFiles)
+{
+    World w;
+    w.bot->handle({"INTERACTION_CREATE", modeCommand("work")});
+    const Json held = w.bot->post(
+        {{"channel", GeneralId}, {"text", "Later."}, {"files", {fileIn(w, "plan.md", "# plan\n")}}, {"wait", 0}});
+    EXPECT_EQ(held["status"], "held");
+    w.bot->handle({"INTERACTION_CREATE", modeCommand("home")});
+    const auto drafts = postedTo(w, OwnerDm);
+    ASSERT_EQ(drafts.size(), 1u);
+    ASSERT_EQ(drafts[0]["_files"].size(), 1u);
+    EXPECT_EQ(drafts[0]["_files"][0]["bytes"], "# plan\n");
 }

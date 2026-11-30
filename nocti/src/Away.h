@@ -46,6 +46,7 @@ struct Waiting
     Snowflake channel = 0;
     Snowflake replyTo = 0;
     std::string text;
+    std::vector<std::string> files; ///< the paths of the files it carries, read when it goes
 };
 
 /// The mode, the approver, and the posts that wait, kept in away.json.
@@ -86,9 +87,11 @@ public:
     std::optional<Snowflake> approverRanOut();
 
     /// Keeps a post until the owner is home; returns its mark.
-    std::string hold(Snowflake channel, Snowflake replyTo, const std::string& text);
+    std::string hold(Snowflake channel, Snowflake replyTo, const std::string& text,
+                     std::vector<std::string> files = {});
     /// Queues a direct post for the interval's turn; returns its mark.
-    std::string queue(Snowflake channel, Snowflake replyTo, const std::string& text);
+    std::string queue(Snowflake channel, Snowflake replyTo, const std::string& text,
+                      std::vector<std::string> files = {});
     const std::deque<Waiting>& queued() const
     {
         return m_queue;
