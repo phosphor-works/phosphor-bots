@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -23,6 +24,13 @@ using Snowflake = std::uint64_t;
 
 /// A snowflake from its decimal text, or nothing when it is not one.
 std::optional<Snowflake> parseSnowflake(std::string_view text);
+
+/// A file a message carries: its name on Discord and its bytes.
+struct Upload
+{
+    std::string name;
+    std::string bytes;
+};
 
 /// The answer of one call of Discord's REST API.
 struct DiscordResult
@@ -48,6 +56,10 @@ public:
     Discord(std::string token, std::string userAgent, HttpTransport transport, Sleep sleep = {});
 
     DiscordResult call(const std::string& method, const std::string& path, const Json& body = nullptr);
+    /// With @p files, the body goes as multipart/form-data: @p body is its
+    /// payload_json (given an attachments list) and each file is files[n].
+    DiscordResult call(const std::string& method, const std::string& path, const Json& body,
+                       const std::vector<Upload>& files);
 
     /// POST a message; @p replyTo makes it a reply that pings no one.
     DiscordResult send(Snowflake channel, Json message, std::optional<Snowflake> replyTo = std::nullopt);

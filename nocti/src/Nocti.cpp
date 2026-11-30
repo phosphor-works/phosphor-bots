@@ -28,6 +28,8 @@ using Json = nlohmann::json;
 namespace {
 
 constexpr std::size_t MaxText = 2000;
+constexpr std::size_t MaxFiles = 10; // Discord's own limit for one message
+constexpr std::uintmax_t MaxUpload = 10ULL << 20; // what Discord takes in one post on a server with no boost
 constexpr std::size_t KeptRecent = 500;
 constexpr long long MaxAttachment = 64LL << 20;
 constexpr auto DraftRecheck = std::chrono::seconds(15);
@@ -349,10 +351,86 @@ void Bot::stop()
     m_changed.notify_all();
 }
 
-DiscordResult Bot::rest(const std::string& method, const std::string& path, const Json& body)
+DiscordResult Bot::rest(const std::string& method, const std::string& path, const Json& body,
+                        const std::vector<Upload>& files)
 {
     const std::lock_guard lock(m_restMutex);
-    return m_discord.call(method, path, body);
+    return m_discord.call(method, path, body, files);
+}
+
+std::vector<Upload> Bot::readFiles(const std::vector<std::string>& paths, bool checked) const
+{
+    namespace fs = std::filesystem;
+    if (paths.size() > MaxFiles)
+        throw ToolError(std::format("{} files: a post carries {} at most", paths.size(), MaxFiles));
+    const char* homeVar = std::getenv("HOME");
+    const std::string home = homeVar ? homeVar : "";
+    // What holds keys, tokens or this bot's own settings and state never goes.
+    std::vector<fs::path> closed = {"/proc", "/sys", "/dev", "/etc", fs::path(m_config.stateDir)};
+    for (const char* folder : {".ssh", ".gnupg", ".aws", ".kube", ".docker", ".password-store", ".claude", ".config/gh",
+                               ".local/share/keyrings"})
+        if (!home.empty())
+            closed.push_back(fs::path(home) / folder);
+    closed.push_back(fs::path(defaultEnvPath(m_config.bot)).parent_path());
+    const auto inside = [](const fs::path& path, const fs::path& folder) {
+        std::error_code error;
+        const fs::path base = fs::weakly_canonical(folder, error);
+        if (error || base.empty())
+            return false;
+        const auto [end, at] = std::mismatch(base.begin(), base.end(), path.begin(), path.end());
+        return end == base.end();
+    };
+    const auto secretName = [](std::string name) {
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
+            return char(std::tolower(c));
+        });
+        for (const char* exact : {".netrc", ".git-credentials", ".pgpass", ".npmrc", ".pypirc", "credentials"})
+            if (name == exact)
+                return true;
+        for (const char* start : {"id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", ".env"})
+            if (name.starts_with(start))
+                return true;
+        for (const char* end : {".env", ".pem", ".key", ".p12", ".pfx", ".keystore", ".kdbx", ".gpg"})
+            if (name.ends_with(end))
+                return true;
+        return false;
+    };
+    std::vector<Upload> files;
+    std::uintmax_t total = 0;
+    for (const auto& given : paths) {
+        const fs::path asked(given);
+        if (!asked.is_absolute())
+            throw ToolError(std::format("{}: give the file's absolute path", given));
+        std::error_code error;
+        const fs::path path = fs::canonical(asked, error);
+        if (error || !fs::is_regular_file(path, error))
+            throw ToolError(std::format("{}: no such file", given));
+        for (const auto& folder : closed)
+            if (inside(path, folder))
+                throw ToolError(std::format("{}: files under {} never go out", given, folder.string()));
+        if (secretName(asked.filename().string()) || secretName(path.filename().string()))
+            throw ToolError(std::format("{}: its name says it holds a key or a secret; it never goes out", given));
+        const std::uintmax_t size = fs::file_size(path, error);
+        if (error)
+            throw ToolError(std::format("{}: cannot read it", given));
+        total += size;
+        if (total > MaxUpload)
+            throw ToolError(std::format("the files have more than {} MiB: Discord takes {} MiB in one post",
+                                        MaxUpload >> 20, MaxUpload >> 20));
+        auto bytes = readFile(path.string());
+        if (!bytes)
+            throw ToolError(std::format("{}: cannot read it", given));
+        if (checked && bytes->find('\0') == std::string::npos) {
+            const auto hits = Outbound::check(*bytes, m_config.token, home);
+            if (!hits.empty())
+                throw ToolError(
+                    std::format("{} hits the outbound rules ({}, line {}): send it as a draft the "
+                                "owner sees, or leave it out",
+                                given, hits.front().rule, hits.front().line));
+        }
+        files.push_back({asked.filename().string(), std::move(*bytes)});
+    }
+    return files;
 }
 
 std::optional<Bot::Channel> Bot::channelInfo(Snowflake id)
@@ -699,7 +777,8 @@ void Bot::decide(Snowflake id, bool approved, Snowflake by)
         Json body = {{"content", draft.text}, {"allowed_mentions", pingsOf(draft.text)}};
         if (draft.replyTo)
             body["message_reference"] = {{"message_id", std::to_string(draft.replyTo)}, {"fail_if_not_exists", false}};
-        const DiscordResult result = rest("POST", std::format("/channels/{}/messages", draft.channel), body);
+        const DiscordResult result =
+            rest("POST", std::format("/channels/{}/messages", draft.channel), body, draft.files);
         if (result.ok()) {
             draft.status = "sent";
             draft.posted = idOf(result.body, "id");
@@ -728,6 +807,7 @@ void Bot::decide(Snowflake id, bool approved, Snowflake by)
     if (draft.copy)
         rest("PATCH", std::format("/channels/{}/messages/{}", draft.copyDm, draft.copy),
              Json{{"embeds", Json::array({card})}});
+    draft.files.clear(); // decided: the bytes are not needed again
     {
         const std::lock_guard lock(m_mutex);
         m_drafts[id] = draft;
@@ -1148,8 +1228,17 @@ void Bot::registerTools()
             {"text", {{"type", "string"}, {"maxLength", 2000}}},
             {"reply_to", id},
             {"wait", {{"type", "integer"}, {"minimum", 0}, {"maximum", 600}}},
-            {"direct", {{"type", "boolean"}, {"description", "post at once where the rules let it"}}}}},
-          {"required", {"channel", "text"}}},
+            {"direct", {{"type", "boolean"}, {"description", "post at once where the rules let it"}}},
+            {"files",
+             {{"type", "array"},
+              {"maxItems", MaxFiles},
+              {"items", {{"type", "string"}}},
+              {"description",
+               std::format("absolute paths of files to attach ({} at most, {} MiB in all). The draft carries "
+                           "them, so the owner sees them. Keys, tokens, .env files and the bot's own settings "
+                           "never go; direct, a text file must pass the outbound rules too",
+                           MaxFiles, MaxUpload >> 20)}}}}},
+          {"required", {"channel"}}},
          wrap(&Bot::post)});
     m_mcp.addTool({"discord_post_status",
                    "Waits again on a draft discord_post left waiting.",
@@ -1297,18 +1386,31 @@ Json Bot::post(const Json& arguments)
     const std::string text = tagNames(arguments.value("text", ""));
     // The draft event says when the owner answered: by default the session does not wait for it.
     const int seconds = argumentSeconds(arguments, "wait", 0, 0, 600);
-    if (text.empty())
-        throw ToolError("text is needed");
+    std::vector<std::string> paths;
+    if (arguments.contains("files")) {
+        if (!arguments["files"].is_array())
+            throw ToolError("files is a list of absolute paths");
+        for (const auto& file : arguments["files"]) {
+            if (!file.is_string())
+                throw ToolError("files is a list of absolute paths");
+            paths.push_back(file.get<std::string>());
+        }
+    }
+    const bool direct = arguments.value("direct", false);
+    // Read now: a file that may not go is named before anything waits; a draft keeps the bytes the owner saw.
+    std::vector<Upload> files = readFiles(paths, direct);
+    if (text.empty() && files.empty())
+        throw ToolError("text or files are needed");
     if (text.size() > MaxText)
         throw ToolError(std::format("text has {} bytes; Discord takes {} at most", text.size(), MaxText));
     if (!mayUse(channel))
         throw ToolError(std::format("channel {} is not one {} may post in (NOCTI_CHANNELS)", channel, m_config.name));
-    if (arguments.value("direct", false))
-        return postDirect(channel, replyTo, text);
+    if (direct)
+        return postDirect(channel, replyTo, text, paths);
     const auto hold = [&](const std::string& why) -> Json {
         const std::lock_guard lock(m_mutex);
         Json out = {{"status", "held"},
-                    {"mark", m_away.hold(channel, replyTo, text)},
+                    {"mark", m_away.hold(channel, replyTo, text, paths)},
                     {"mode", modeName(m_away.mode())},
                     {"goes", "a draft once the owner is home"}};
         if (const std::int64_t until = m_away.modeUntil())
@@ -1326,7 +1428,7 @@ Json Bot::post(const Json& arguments)
     }
     if (away && !approver)
         return hold({});
-    const Made made = makeDraft(channel, replyTo, text, false);
+    const Made made = makeDraft(channel, replyTo, text, false, std::move(files));
     if (!made.draft) {
         if (away)
             return hold(made.failure);
@@ -1591,7 +1693,8 @@ std::optional<Target> Bot::target(Snowflake channel, Snowflake message)
     return out;
 }
 
-Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& text)
+Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& text,
+                     const std::vector<std::string>& paths)
 {
     if (!m_config.direct)
         throw ToolError("NOCTI_DIRECT=0: every post is a draft. Send it without direct.");
@@ -1618,7 +1721,7 @@ Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& te
         // Away, a post that takes the interval waits its turn, behind those queued before it.
         if (m_away.away() && m_direct.takesInterval(answering)
             && (refused.starts_with("the interval") || (refused.empty() && !m_away.queued().empty()))) {
-            const std::string mark = m_away.queue(channel, replyTo, text);
+            const std::string mark = m_away.queue(channel, replyTo, text, paths);
             const std::size_t ahead = m_away.queued().size() - 1;
             const std::int64_t at =
                 std::max(m_now(), m_direct.nextTurn()) + std::int64_t(ahead) * Away::AwayMinutes * 60;
@@ -1629,10 +1732,11 @@ Json Bot::postDirect(Snowflake channel, Snowflake replyTo, const std::string& te
                             + (m_away.away() ? ". The owner is away: without direct it waits for him."
                                              : ". Send it as a draft (without direct)."));
     }
+    const std::vector<Upload> files = readFiles(paths, true);
     Json body = {{"content", text}, {"allowed_mentions", pingsOf(text)}};
     if (replyTo)
         body["message_reference"] = {{"message_id", std::to_string(replyTo)}, {"fail_if_not_exists", false}};
-    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel), body);
+    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel), body, files);
     const Snowflake posted = idOf(result.body, "id");
     if (!result.ok() || !posted)
         throw ToolError(std::format("Discord refused the post ({})", result.status));
@@ -1830,7 +1934,8 @@ void Bot::syncInterval()
     m_direct.setInterval(std::chrono::minutes(m_away.away() ? Away::AwayMinutes : m_config.directMinutes));
 }
 
-Bot::Made Bot::makeDraft(Snowflake channel, Snowflake replyTo, const std::string& text, bool silent)
+Bot::Made Bot::makeDraft(Snowflake channel, Snowflake replyTo, const std::string& text, bool silent,
+                         std::vector<Upload> files)
 {
     const auto info = channelInfo(channel);
     if (!info)
@@ -1859,7 +1964,8 @@ Bot::Made Bot::makeDraft(Snowflake channel, Snowflake replyTo, const std::string
                      {"allowed_mentions", {{"parse", Json::array()}}}};
         if (quiet)
             body["flags"] = Silent;
-        const DiscordResult sent = rest("POST", std::format("/channels/{}/messages", to), body);
+        // The files go with the draft: what the owner approves is what posts.
+        const DiscordResult sent = rest("POST", std::format("/channels/{}/messages", to), body, files);
         const Snowflake id = sent.ok() ? idOf(sent.body, "id") : 0;
         if (id)
             for (const auto& emoji : {Approve, Refuse})
@@ -1915,7 +2021,8 @@ Bot::Made Bot::makeDraft(Snowflake channel, Snowflake replyTo, const std::string
             Log::info(m_config.bot, "the approver's copy of draft {} failed ({})", draftId, copyStatus);
     }
     const std::lock_guard lock(m_mutex);
-    m_drafts[draftId] = {draftId, dm, channel, replyTo, text, "waiting", 0, {}, copyDm, copy, copy ? approver : 0};
+    m_drafts[draftId] = {
+        draftId, dm, channel, replyTo, text, "waiting", 0, {}, copyDm, copy, copy ? approver : 0, std::move(files)};
     m_ownMessages.insert(draftId);
     if (copy) {
         m_copies[copy] = draftId;
@@ -1940,14 +2047,26 @@ Json Bot::cancel(const Json& arguments)
 
 void Bot::postQueued(const Waiting& waiting)
 {
-    Json body = {{"content", waiting.text}, {"allowed_mentions", pingsOf(waiting.text)}};
-    if (waiting.replyTo)
-        body["message_reference"] = {{"message_id", std::to_string(waiting.replyTo)}, {"fail_if_not_exists", false}};
-    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", waiting.channel), body);
-    const Snowflake posted = result.ok() ? idOf(result.body, "id") : 0;
     std::map<std::string, std::string> meta = {{"kind", "queued"},
                                                {"mark", waiting.mark},
                                                {"channel", std::to_string(waiting.channel)}};
+    std::vector<Upload> files;
+    try {
+        files = readFiles(waiting.files, true);
+    } catch (const ToolError& error) {
+        {
+            const std::lock_guard lock(m_mutex);
+            m_away.noteGone(waiting.mark, std::format("failed: {}", error.what()));
+        }
+        meta["status"] = "failed";
+        m_mcp.channel(std::format("The queued post {} failed: {}", waiting.mark, error.what()), meta);
+        return;
+    }
+    Json body = {{"content", waiting.text}, {"allowed_mentions", pingsOf(waiting.text)}};
+    if (waiting.replyTo)
+        body["message_reference"] = {{"message_id", std::to_string(waiting.replyTo)}, {"fail_if_not_exists", false}};
+    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", waiting.channel), body, files);
+    const Snowflake posted = result.ok() ? idOf(result.body, "id") : 0;
     if (!posted) {
         {
             const std::lock_guard lock(m_mutex);
@@ -1979,7 +2098,12 @@ void Bot::releaseHeld(std::vector<Waiting> held)
     bool slept = false;
     for (const auto& waiting : held) {
         const bool asleep = waiting.mode == Mode::Asleep;
-        const Made made = makeDraft(waiting.channel, waiting.replyTo, waiting.text, asleep);
+        Made made;
+        try {
+            made = makeDraft(waiting.channel, waiting.replyTo, waiting.text, asleep, readFiles(waiting.files, false));
+        } catch (const ToolError& error) {
+            made = {0, error.what()};
+        }
         outcomes += outcomes.empty() ? "" : "; ";
         if (made.draft) {
             ++drafts;

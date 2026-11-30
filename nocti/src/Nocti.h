@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace Nocti {
 
@@ -39,6 +40,7 @@ struct Draft
     Snowflake copyDm = 0; ///< the approver's DM with Nocti, when a copy went
     Snowflake copy = 0; ///< the copy in the approver's DMs
     Snowflake approver = 0; ///< who got the copy
+    std::vector<Upload> files; ///< what the owner saw, and what goes; let go once decided
 };
 
 /// Nocti: a Claude Code session on Discord as a bot of its own. The session
@@ -130,7 +132,11 @@ private:
     std::optional<Channel> channelInfo(Snowflake id);
     bool mayUse(Snowflake channel);
     Snowflake ownerDm();
-    DiscordResult rest(const std::string& method, const std::string& path, const nlohmann::json& body = nullptr);
+    DiscordResult rest(const std::string& method, const std::string& path, const nlohmann::json& body = nullptr,
+                       const std::vector<Upload>& files = {});
+    /// Reads the files a post carries (ToolError when one may not go). With
+    /// @p checked, a text file must pass the outbound rules too.
+    std::vector<Upload> readFiles(const std::vector<std::string>& paths, bool checked) const;
     /// What the session may see of @p message: nothing for a stranger's.
     std::optional<nlohmann::json> visible(const nlohmann::json& message);
     void message(const nlohmann::json& data);
@@ -151,7 +157,8 @@ private:
     void noteName(const nlohmann::json& user);
     /// What a reply to @p message in @p channel would answer, for the policy.
     std::optional<Target> target(Snowflake channel, Snowflake message);
-    nlohmann::json postDirect(Snowflake channel, Snowflake replyTo, const std::string& text);
+    nlohmann::json postDirect(Snowflake channel, Snowflake replyTo, const std::string& text,
+                              const std::vector<std::string>& files);
     void notice(const std::string& text, std::map<std::string, std::string> meta);
     void greet(const nlohmann::json& message);
     /// Posts an ice's line in reply to @p message and ices its author.
@@ -163,7 +170,8 @@ private:
         std::string failure;
     };
     /// A draft in the owner's DMs, and the approver's copy while there is one.
-    Made makeDraft(Snowflake channel, Snowflake replyTo, const std::string& text, bool silent);
+    Made makeDraft(Snowflake channel, Snowflake replyTo, const std::string& text, bool silent,
+                   std::vector<Upload> files = {});
     Snowflake dmWith(Snowflake user);
     void syncInterval();
     void postQueued(const Waiting& waiting);

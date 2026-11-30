@@ -19,6 +19,52 @@ namespace {
 constexpr std::string_view Api = "https://discord.com/api/v10";
 constexpr int MaxTries = 4;
 
+/// A file name fit for a Content-Disposition header: no quote, no line break, no slash.
+std::string headerName(const std::string& name)
+{
+    std::string out;
+    for (const char c : name)
+        out += (c == '"' || c == '\\' || c == '/' || c == '\r' || c == '\n') ? '_' : c;
+    return out.empty() ? std::string("file") : out;
+}
+
+/// A boundary that no file carries.
+std::string boundaryFor(const std::vector<Upload>& files)
+{
+    for (unsigned n = 0;; ++n) {
+        const std::string boundary = std::format("phosphor-bots-{:08x}", 0x7c3f9a1eU + n);
+        if (std::none_of(files.begin(), files.end(), [&](const Upload& file) {
+                return file.bytes.find(boundary) != std::string::npos;
+            }))
+            return boundary;
+    }
+}
+
+/// Discord's multipart message: payload_json, then files[0], files[1]…
+std::string multipart(Json payload, const std::vector<Upload>& files, const std::string& boundary)
+{
+    if (!payload.is_object())
+        payload = Json::object();
+    Json attachments = Json::array();
+    for (std::size_t i = 0; i < files.size(); ++i)
+        attachments.push_back({{"id", i}, {"filename", headerName(files[i].name)}});
+    payload["attachments"] = attachments;
+    std::string out = std::format(
+        "--{}\r\nContent-Disposition: form-data; name=\"payload_json\"\r\n"
+        "Content-Type: application/json\r\n\r\n{}\r\n",
+        boundary, payload.dump(-1, ' ', false, Json::error_handler_t::replace));
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        out += std::format(
+            "--{}\r\nContent-Disposition: form-data; name=\"files[{}]\"; filename=\"{}\"\r\n"
+            "Content-Type: application/octet-stream\r\n\r\n",
+            boundary, i, headerName(files[i].name));
+        out += files[i].bytes;
+        out += "\r\n";
+    }
+    out += std::format("--{}--\r\n", boundary);
+    return out;
+}
+
 std::chrono::milliseconds secondsText(const std::string& text)
 {
     // strtod: libc++ before LLVM 20 (FreeBSD 15's) has no float from_chars.
@@ -89,6 +135,12 @@ std::string Discord::routeKey(const std::string& method, const std::string& path
 
 DiscordResult Discord::call(const std::string& method, const std::string& path, const Json& body)
 {
+    return call(method, path, body, {});
+}
+
+DiscordResult Discord::call(const std::string& method, const std::string& path, const Json& body,
+                            const std::vector<Upload>& files)
+{
     const std::string route = routeKey(method, path);
     HttpRequest request;
     request.method = method;
@@ -97,7 +149,11 @@ DiscordResult Discord::call(const std::string& method, const std::string& path, 
         "Authorization: Bot " + m_token,
         "User-Agent: " + m_userAgent,
     };
-    if (!body.is_null()) {
+    if (!files.empty()) {
+        const std::string boundary = boundaryFor(files);
+        request.headers.emplace_back(std::format("Content-Type: multipart/form-data; boundary={}", boundary));
+        request.body = multipart(body, files, boundary);
+    } else if (!body.is_null()) {
         request.headers.emplace_back("Content-Type: application/json");
         request.body = body.dump(-1, ' ', false, Json::error_handler_t::replace);
     }

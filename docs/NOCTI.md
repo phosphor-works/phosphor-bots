@@ -34,7 +34,7 @@ Before a message reaches the session, the pre-harness checks it:
 | --- | --- |
 | `discord_read(channel, after, limit)` | the messages that may reach the session, oldest first; the others are only counted (`left_out`) |
 | `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s |
-| `discord_post(channel, text, reply_to, wait, direct)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule |
+| `discord_post(channel, text, reply_to, wait, direct, files)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule. `files` attaches files (see [Files](#files)) |
 | `discord_post_status(draft, wait)` | waits again on a draft still waiting |
 | `discord_react(channel, message, emoji)` | `seen`, `done`, `agreed` or `cannot` (or 👀 ✅ 👍 ❌), at once, on a message the session may read: the persona's server emoji where the bot finds it, else the Unicode one. `done` and `cannot` take `seen` off |
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
@@ -67,6 +67,22 @@ it to end. Thus the instructions tell the session to keep each turn short:
   then ends the turn. When the agent reports, it posts the result and reacts `done`.
 - It starts a long shell command in the background, and it does not sleep or poll in a turn.
 - A draft does not hold the turn: `discord_post` returns at once, and the `draft` event says when the owner answered.
+
+### Files
+
+`discord_post` attaches files with `files`, a list of absolute paths. A post can have text, files or both.
+
+- A post carries 10 files at most, and 10 MiB in all.
+- The draft carries the files, so the owner sees them before his ✅. The check mark posts the files the draft read,
+  even if a file changes after that.
+- A held post keeps the paths and reads the files when it becomes a draft. A queued direct post reads them at its
+  turn.
+- Some files never go out. These are the files under `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`,
+  `~/.password-store`, `~/.claude`, `~/.config/gh`, `~/.local/share/keyrings`, `/etc`, `/proc`, `/sys` and `/dev`,
+  the folder of the bot's env file, and the bot's state folder. Files with names of keys and secrets never go out too:
+  `id_rsa`, `id_ed25519` and the like, `.env`, `*.env`, `*.pem`, `*.key`, `.netrc` and others. A link is followed
+  first, so a link to such a file is refused too.
+- A direct post checks each text file against the outbound rules, as it checks the text.
 
 ## Strangers and the ice
 
@@ -264,18 +280,18 @@ In the Discord Developer Portal:
 1. Make an application named Nocti, with the Nocti mascot as its icon (a PNG of `svg/mascot/avatar/nocti.svg`).
 2. Installation: set the Install Link to None. Bot: turn off **Public Bot**, turn on **Message Content Intent**, reset
    the token.
-3. Invite it with View Channels, Send Messages, Send Messages in Threads, Embed Links, Read Message History and Add
-   Reactions, and the `applications.commands` scope for `/nocti`:
+3. Invite it with View Channels, Send Messages, Send Messages in Threads, Embed Links, Attach Files, Read Message
+   History and Add Reactions, and the `applications.commands` scope for `/nocti`:
 
-       https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=274877992000
+       https://discord.com/oauth2/authorize?client_id=<APPLICATION_ID>&scope=bot+applications.commands&permissions=274878024768
 
 4. In the server's Privacy Settings, the owner lets its members send him DMs: the drafts go there.
 5. If you use `/nocti admins`, open that role in Server Settings, Roles, and turn on **Allow anyone to @mention this
    role**. Without it, the ice line posts but the role gets no ping. The bot does not have Mention Everyone.
 
-It needs only the six permissions above and one privileged intent, Message Content. It also asks for the server
+It needs only the seven permissions above and one privileged intent, Message Content. It also asks for the server
 emojis intent, which is not privileged, to see the emojis of a persona's `reactions` as they change. It needs no admin or manage
-permission, and no Attach Files: it reads attachments but uploads none.
+permission. Without Attach Files, a post with files fails, and Discord's error comes back.
 
 To change the permissions of a bot that is already in a server, do one of these:
 

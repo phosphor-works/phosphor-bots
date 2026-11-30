@@ -33,7 +33,8 @@ Json toJson(const Waiting& waiting)
             {"mode", modeName(waiting.mode)},
             {"channel", std::to_string(waiting.channel)},
             {"reply_to", waiting.replyTo ? Json(std::to_string(waiting.replyTo)) : Json()},
-            {"text", waiting.text}};
+            {"text", waiting.text},
+            {"files", waiting.files}};
 }
 
 std::optional<Waiting> fromJson(const Json& json)
@@ -48,6 +49,10 @@ std::optional<Waiting> fromJson(const Json& json)
     if (json.contains("reply_to") && json["reply_to"].is_string())
         waiting.replyTo = parseSnowflake(json["reply_to"].get<std::string>()).value_or(0);
     waiting.text = json["text"].get<std::string>();
+    if (json.contains("files") && json["files"].is_array())
+        for (const auto& file : json["files"])
+            if (file.is_string())
+                waiting.files.push_back(file.get<std::string>());
     if (waiting.mark.empty() || !waiting.channel)
         return std::nullopt;
     return waiting;
@@ -190,17 +195,17 @@ std::string Away::nextMark(char kind)
     return std::format("{}{}", kind, m_nextMark++);
 }
 
-std::string Away::hold(Snowflake channel, Snowflake replyTo, const std::string& text)
+std::string Away::hold(Snowflake channel, Snowflake replyTo, const std::string& text, std::vector<std::string> files)
 {
-    Waiting waiting{nextMark('h'), m_now(), mode(), channel, replyTo, text};
+    Waiting waiting{nextMark('h'), m_now(), mode(), channel, replyTo, text, std::move(files)};
     m_held.push_back(waiting);
     save();
     return waiting.mark;
 }
 
-std::string Away::queue(Snowflake channel, Snowflake replyTo, const std::string& text)
+std::string Away::queue(Snowflake channel, Snowflake replyTo, const std::string& text, std::vector<std::string> files)
 {
-    Waiting waiting{nextMark('q'), m_now(), mode(), channel, replyTo, text};
+    Waiting waiting{nextMark('q'), m_now(), mode(), channel, replyTo, text, std::move(files)};
     m_queue.push_back(waiting);
     save();
     return waiting.mark;
