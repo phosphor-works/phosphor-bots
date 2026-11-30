@@ -396,6 +396,24 @@ TEST(Nocti, AHiddenLetterIsRejectedWithoutItsText)
     EXPECT_EQ(std::string(events[0]["content"]).find("secret thing"), std::string::npos);
 }
 
+TEST(Nocti, ABotIsHeardOnlyWhenAllowed)
+{
+    World w;
+    Json strangers = w.messageOf(Stranger, "<@900> hi from a bot", General, true);
+    strangers["author"]["bot"] = true;
+    w.say(strangers);
+    EXPECT_TRUE(w.events().empty()) << "a bot nobody allowed is not even greeted";
+    EXPECT_EQ(w.count(General), 1u);
+
+    Json allowed = w.messageOf(Allowed, "<@900> hi from an allowed bot", General, true);
+    allowed["author"]["bot"] = true;
+    w.say(allowed);
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0]["content"], "<@900> hi from an allowed bot");
+    EXPECT_EQ(events[0]["meta"]["trust"].get<std::string>().rfind("allowed", 0), 0u);
+}
+
 TEST(Nocti, AnAllowedPersonHasTenAnHour)
 {
     World w;
