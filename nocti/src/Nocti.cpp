@@ -574,8 +574,7 @@ void Bot::message(const Json& data)
         m_ownMessages.insert(id);
         return;
     }
-    if (author.value("bot", false))
-        return;
+    const bool bot = author.value("bot", false);
     const bool dm = !data.contains("guild_id");
     if (!dm && !mayUse(channel))
         return;
@@ -614,6 +613,10 @@ void Bot::message(const Json& data)
         if (m_people.iced(authorId))
             return; // only counted while the ice holds
     }
+    // A bot comes through only when the owner trusted or allowed it: then it is heard like a person, within the
+    // same hourly budget, which also stops two bots that answer each other. Any other bot is not even greeted.
+    if (bot && level == Level::Stranger)
+        return;
     if (level == Level::Stranger) {
         if (!dm && addressed)
             greet(data);
