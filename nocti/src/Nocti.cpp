@@ -456,10 +456,21 @@ bool Bot::mayUse(Snowflake channel)
         return true;
     if (m_config.channels.empty())
         return true;
-    if (m_config.channels.contains(channel))
+    if (m_config.channels.contains(channel) || m_config.agentChannels.contains(channel))
         return true;
     const auto info = channelInfo(channel);
-    return info && info->parent && m_config.channels.contains(info->parent);
+    return info && info->parent
+        && (m_config.channels.contains(info->parent) || m_config.agentChannels.contains(info->parent));
+}
+
+bool Bot::agentChannel(Snowflake channel)
+{
+    if (m_config.agentChannels.empty())
+        return false;
+    if (m_config.agentChannels.contains(channel))
+        return true;
+    const auto info = channelInfo(channel);
+    return info && info->parent && m_config.agentChannels.contains(info->parent);
 }
 
 Snowflake Bot::ownerDm()
@@ -741,6 +752,8 @@ void Bot::message(const Json& data)
     const auto info = dm ? std::nullopt : channelInfo(channel);
     if (info)
         meta["channel_name"] = info->name;
+    if (!dm && agentChannel(channel))
+        meta["channel_kind"] = "agents";
     meta["tone"] = dm ? std::string("serious") : toneOf(channel, info, text);
     if (referenced.is_object())
         meta["reply_to"] = referenced.value("id", "");

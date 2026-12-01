@@ -457,6 +457,20 @@ TEST(NoctiRoles, TheBotsOwnManagedRoleCounts)
     EXPECT_EQ(w.events().size(), 1u) << "another bot's managed role";
 }
 
+TEST(NoctiAgents, AnAgentChannelIsNamedInTheEventAndOpenThoughNotListed)
+{
+    World w({General}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+    });
+    w.say(w.messageOf(Owner, "<@900> in the agents' channel", Elsewhere, true));
+    w.say(w.messageOf(Owner, "<@900> in general", General, true));
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 2u) << "NOCTI_CHANNELS does not close an agent channel";
+    EXPECT_EQ(events[0]["meta"]["channel_kind"], "agents");
+    EXPECT_FALSE(events[1]["meta"].contains("channel_kind"));
+    EXPECT_NO_THROW(w.bot->read({{"channel", std::to_string(Elsewhere)}}));
+}
+
 TEST(Nocti, AnAllowedPersonHasTenAnHour)
 {
     World w;

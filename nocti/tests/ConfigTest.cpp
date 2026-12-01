@@ -149,3 +149,14 @@ TEST(NoctiConfig, Roles)
               }).find("NOCTI_ROLES"),
               std::string::npos);
 }
+
+TEST(NoctiConfig, AgentChannels)
+{
+    const Config config =
+        parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_AGENT_CHANNELS", "600, 601"}});
+    EXPECT_EQ(config.agentChannels, (std::set<Snowflake>{600, 601}));
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_AGENT_CHANNELS", "#agents"}});
+              }).find("NOCTI_AGENT_CHANNELS"),
+              std::string::npos);
+}
