@@ -103,6 +103,9 @@ public:
     static const std::vector<std::string>& reactionInputs();
     /// The meaning of @p emoji, a meaning or its Unicode emoji; empty for another.
     static std::string meaningOf(const std::string& emoji);
+    /// The word of a reaction between agents: seen, agree, done, working, no or unclear; empty for another. A
+    /// @p drawn emoji's name holds the word (thumbsup is agree), as phee_thumbsup.
+    static std::string reactionWord(const std::string& emoji, bool drawn);
     /// The emoji of @p meaning in @p guild: the persona's server emoji when the bot finds it (as
     /// "name:id", or "<:name:id>" with @p asText), else the Unicode one.
     std::string emojiFor(const std::string& meaning, Snowflake guild, bool asText);
@@ -143,6 +146,11 @@ private:
     std::optional<nlohmann::json> visible(const nlohmann::json& message);
     void message(const nlohmann::json& data);
     void reaction(const nlohmann::json& data);
+    /// The owner's or the approver's check mark or cross on a permission card or a draft: whether it was one.
+    bool answer(Snowflake user, Snowflake message, const std::string& emoji);
+    /// Any other reaction on one of the bot's own posts, by the owner, someone he trusts or an agent (within its
+    /// weight): a light event for the session. An allowed person's and anyone else's are dropped.
+    void heardReaction(const nlohmann::json& data, Snowflake user, Snowflake message, const std::string& emoji);
     void interaction(const nlohmann::json& data);
     /// Keeps the emojis, by name, of a server (GUILD_CREATE, GUILD_EMOJIS_UPDATE, its REST list) or of
     /// the application (@p guild Application, its REST list).

@@ -16,6 +16,7 @@
 #include <ctime>
 #include <format>
 #include <regex>
+#include <sstream>
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -132,6 +133,36 @@ const std::vector<std::string>& Bot::reactionInputs()
         return out;
     }();
     return inputs;
+}
+
+std::string Bot::reactionWord(const std::string& emoji, bool drawn)
+{
+    // The meanings of a reaction between agents (RFC 0001 of agent-tools, section 3, "Reactions").
+    static const std::vector<std::pair<std::string, std::string>> words = {
+        {"\U0001F440", "seen"}, {"\U0001F44D", "agree"}, {"\u2705", "done"},
+        {"\u23F3", "working"},  {"\u274C", "no"},        {"\u2753", "unclear"}};
+    if (!drawn) {
+        for (const auto& [unicode, word] : words)
+            if (emoji == unicode)
+                return word;
+        return {};
+    }
+    // A drawn emoji whose name holds the word, as phee_thumbsup: a whole part of the name, between _ or -.
+    std::string lower;
+    for (const char letter : emoji)
+        lower += char(std::tolower(static_cast<unsigned char>(letter)));
+    std::stringstream parts(lower);
+    for (std::string part; std::getline(parts, part, '_');) {
+        std::stringstream pieces(part);
+        for (std::string piece; std::getline(pieces, piece, '-');) {
+            if (piece == "thumbsup")
+                return "agree";
+            for (const auto& [unicode, word] : words)
+                if (piece == word)
+                    return word;
+        }
+    }
+    return {};
 }
 
 std::string Bot::meaningOf(const std::string& emoji)
@@ -776,9 +807,20 @@ void Bot::reaction(const Json& data)
 {
     const Snowflake user = idOf(data, "user_id");
     const Snowflake message = idOf(data, "message_id");
-    const std::string emoji = data.contains("emoji") ? data["emoji"].value("name", "") : "";
-    if (!user || (emoji != Approve && emoji != Refuse))
+    const std::string emoji = data.contains("emoji") && data["emoji"].is_object() && data["emoji"]["name"].is_string()
+        ? data["emoji"]["name"].get<std::string>()
+        : "";
+    if (!user || user == m_me || emoji.empty())
         return;
+    if (emoji == Approve || emoji == Refuse) {
+        if (answer(user, message, emoji))
+            return;
+    }
+    heardReaction(data, user, message, emoji);
+}
+
+bool Bot::answer(Snowflake user, Snowflake message, const std::string& emoji)
+{
     if (user == m_config.owner) {
         std::string request;
         {
@@ -788,7 +830,7 @@ void Bot::reaction(const Json& data)
         }
         if (!request.empty()) {
             verdict(request, emoji == Approve);
-            return;
+            return true;
         }
     }
     Snowflake draft = 0;
@@ -806,8 +848,66 @@ void Bot::reaction(const Json& data)
             }
         }
     }
-    if (draft)
-        decide(draft, emoji == Approve, user);
+    if (!draft)
+        return false;
+    decide(draft, emoji == Approve, user);
+    return true;
+}
+
+void Bot::heardReaction(const Json& data, Snowflake user, Snowflake message, const std::string& emoji)
+{
+    const Snowflake channel = idOf(data, "channel_id");
+    const bool dm = !data.contains("guild_id");
+    if (!channel)
+        return;
+    Level level;
+    {
+        const std::lock_guard lock(m_mutex);
+        if (!m_ownMessages.contains(message))
+            return; // a reaction on someone else's post
+        level = m_people.level(user);
+        if (m_people.iced(user))
+            return;
+    }
+    // The owner's, a trusted person's and an agent's reach the session; an allowed person's and anyone else's not.
+    if (level != Level::Owner && level != Level::Trusted && level != Level::Agent)
+        return;
+    if (!dm && !mayUse(channel))
+        return;
+    // As its messages: an agent is heard in the agent channels alone.
+    if (level == Level::Agent && (dm || !agentChannel(channel)))
+        return;
+    std::string trust, heard;
+    {
+        const std::lock_guard lock(m_mutex);
+        // An agent's reaction counts against its weight as a message does.
+        if (level == Level::Agent && !m_people.take(user))
+            return;
+        trust = m_people.describe(user);
+        heard = m_people.heard(user);
+    }
+    const Json& member = data.contains("member") && data["member"].is_object() ? data["member"] : Json();
+    const std::string name = member.contains("user") ? displayName(member["user"])
+        : level == Level::Owner                      ? "the owner"
+                                                     : std::to_string(user);
+    const Snowflake emojiId = data["emoji"].is_object() ? idOf(data["emoji"], "id") : 0;
+    const std::string shown = emojiId ? std::format("<:{}:{}>", emoji, emojiId) : emoji;
+    const std::string meaning = reactionWord(emoji, emojiId != 0);
+    std::map<std::string, std::string> meta = {
+        {"kind", "reaction"},
+        {"author", name},
+        {"author_id", std::to_string(user)},
+        {"trust", trust},
+        {"heard", heard},
+        {"emoji", shown},
+        {"message_id", std::to_string(message)},
+        {"channel", dm ? "dm:" + std::to_string(channel) : std::to_string(channel)},
+    };
+    if (!meaning.empty())
+        meta["meaning"] = meaning;
+    if (!dm && agentChannel(channel))
+        meta["channel_kind"] = "agents";
+    m_mcp.channel(std::format("{} ({}) reacted {} on your post {}.", name, user, shown, message), meta);
 }
 
 void Bot::decide(Snowflake id, bool approved, Snowflake by)
