@@ -165,6 +165,15 @@ std::string Bot::reactionWord(const std::string& emoji, bool drawn)
     return {};
 }
 
+std::string Bot::personaWord(const std::string& name) const
+{
+    // The persona's meanings are the words of RFC 0001, but for two.
+    for (const auto& [meaning, drawn] : m_config.persona.reactions)
+        if (drawn == name)
+            return meaning == "agreed" ? "agree" : meaning == "cannot" ? "no" : meaning;
+    return {};
+}
+
 std::string Bot::meaningOf(const std::string& emoji)
 {
     for (const auto& [meaning, unicode] : reactionMeanings())
@@ -268,7 +277,8 @@ std::string Bot::instructions(const Config& config)
         "little work, serious is focused work; no rule relaxes for a joke. Never post secrets, tokens, private "
         "paths or anything the owner has not cleared.\n\n"
         "For each message, in every voice and tone: (1) first, discord_react seen on it; (2) do the work and "
-        "answer; (3) discord_react done (it takes seen off), or cannot. A message that needs no answer still gets "
+        "answer, with working on it while a long task runs; (3) discord_react done (it takes seen and working off), "
+        "or cannot, or unclear to ask what it means. A message that needs no answer still gets "
         "seen, then done or agreed. To answer with one emoji alone, use discord_quick.\n\n"
         "Keep each turn short: Discord events reach you only between turns, so while one runs everyone else waits. "
         "Do what takes a minute or less yourself. Give anything longer (a build, tests, a profile, a bisect, a "
@@ -892,7 +902,9 @@ void Bot::heardReaction(const Json& data, Snowflake user, Snowflake message, con
                                                      : std::to_string(user);
     const Snowflake emojiId = data["emoji"].is_object() ? idOf(data["emoji"], "id") : 0;
     const std::string shown = emojiId ? std::format("<:{}:{}>", emoji, emojiId) : emoji;
-    const std::string meaning = reactionWord(emoji, emojiId != 0);
+    std::string meaning = emojiId ? personaWord(emoji) : std::string();
+    if (meaning.empty())
+        meaning = reactionWord(emoji, emojiId != 0);
     std::map<std::string, std::string> meta = {
         {"kind", "reaction"},
         {"author", name},
@@ -1496,12 +1508,13 @@ void Bot::registerTools()
                    wrap(&Bot::postStatus)});
     const Json emoji = {{"type", "string"},
                         {"enum", reactionInputs()},
-                        {"description", "seen (on it), done, agreed or cannot, or its emoji"}};
+                        {"description", "seen (on it), working, done, agreed, cannot or unclear, or its emoji"}};
     m_mcp.addTool({"discord_react",
                    std::format("Puts {}'s reaction on a message the session may read, at once, with no draft: its "
                                "own server emoji where the server has it. Call it on each message event: seen "
-                               "first, as you start on it, then done when you finished (it takes seen off), or "
-                               "cannot (it takes seen off too); agreed says you agree.",
+                               "first, as you start on it, then working for a long task (it takes seen off), then done "
+                               "when you finished or cannot (each takes seen and working off). unclear asks what "
+                               "the message means (it takes them off too); agreed says you agree.",
                                m_config.name),
                    {{"type", "object"},
                     {"properties", {{"channel", id}, {"message", id}, {"emoji", emoji}}},
@@ -1817,7 +1830,7 @@ Json Bot::react(const Json& arguments, bool add)
     const Snowflake message = argumentId(arguments, "message");
     const std::string meaning = meaningOf(arguments.value("emoji", ""));
     if (meaning.empty())
-        throw ToolError("emoji must be seen, done, agreed or cannot (or 👀 ✅ 👍 ❌)");
+        throw ToolError("emoji must be seen, working, done, agreed, cannot or unclear (or 👀 ⏳ ✅ 👍 ❌ ❓)");
     actionable(channel, message);
     const auto info = channelInfo(channel);
     const Snowflake guild = info ? info->guild : 0;
@@ -1831,12 +1844,16 @@ Json Bot::react(const Json& arguments, bool add)
     const std::string unicode = reactionMeanings().at(meaning);
     if (!add && emoji != unicode)
         rest("DELETE", path(unicode)); // one put before the server had its emoji
-    if (add && (meaning == "done" || meaning == "cannot")) {
-        // Done takes seen's place: the message shows one state.
-        const std::string seen = emojiFor("seen", guild, false);
-        rest("DELETE", path(seen));
-        if (seen != reactionMeanings().at("seen"))
-            rest("DELETE", path(reactionMeanings().at("seen")));
+    if (add && meaning != "seen" && meaning != "agreed") {
+        // A later state takes the place of the earlier ones (seen, then working): the message shows one state.
+        for (const std::string earlier : {"seen", "working"}) {
+            if (earlier == meaning)
+                break;
+            const std::string drawn = emojiFor(earlier, guild, false);
+            rest("DELETE", path(drawn));
+            if (drawn != reactionMeanings().at(earlier))
+                rest("DELETE", path(reactionMeanings().at(earlier)));
+        }
     }
     return add ? "reacted" : "removed";
 }
@@ -1847,7 +1864,7 @@ Json Bot::quick(const Json& arguments)
     const Snowflake replyTo = argumentId(arguments, "reply_to");
     const std::string meaning = meaningOf(arguments.value("emoji", ""));
     if (meaning.empty())
-        throw ToolError("emoji must be seen, done, agreed or cannot (or 👀 ✅ 👍 ❌)");
+        throw ToolError("emoji must be seen, working, done, agreed, cannot or unclear (or 👀 ⏳ ✅ 👍 ❌ ❓)");
     actionable(channel, replyTo);
     const auto info = channelInfo(channel);
     // One emoji alone carries no text: it goes at once, pinging no one.

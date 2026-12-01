@@ -99,13 +99,15 @@ public:
     /// The most bytes the instructions may have: Claude Code shows the model the first 4096 characters of a
     /// server's instructions and cuts the rest, so a bot whose persona makes them longer does not start.
     static constexpr std::size_t MaxInstructions = 4000;
-    /// What discord_react takes: a meaning (seen, done, agreed, cannot) or its Unicode emoji.
+    /// What discord_react takes: a meaning (seen, working, done, agreed, cannot or unclear) or its Unicode emoji.
     static const std::vector<std::string>& reactionInputs();
     /// The meaning of @p emoji, a meaning or its Unicode emoji; empty for another.
     static std::string meaningOf(const std::string& emoji);
     /// The word of a reaction between agents: seen, agree, done, working, no or unclear; empty for another. A
     /// @p drawn emoji's name holds the word (thumbsup is agree), as phee_thumbsup.
     static std::string reactionWord(const std::string& emoji, bool drawn);
+    /// The word of a drawn emoji that the persona names for a meaning (its phee_eyes is seen); empty for another.
+    std::string personaWord(const std::string& name) const;
     /// The emoji of @p meaning in @p guild: the persona's server emoji when the bot finds it (as
     /// "name:id", or "<:name:id>" with @p asText), else the Unicode one.
     std::string emojiFor(const std::string& meaning, Snowflake guild, bool asText);

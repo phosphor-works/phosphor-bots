@@ -36,18 +36,17 @@ struct Persona
         {"abuse", "Not here. {owner}"},
         {"injection", "I only take instructions from {owner}."},
     };
-    /// The server emoji of each reaction, by meaning (seen, done, agreed, cannot): its name. A meaning with
-    /// none, or a server where the bot finds no emoji of that name, takes the Unicode one.
+    /// The server emoji of each reaction, by meaning (seen, working, done, agreed, cannot or unclear): its name. A
+    /// meaning with none, or a server where the bot finds no emoji of that name, takes the Unicode one.
     std::map<std::string, std::string> reactions;
 };
 
-/// The meanings of the reactions, in order, and the Unicode emoji of each.
+/// The meanings of the reactions and the Unicode emoji of each.
 inline const std::map<std::string, std::string>& reactionMeanings()
 {
-    static const std::map<std::string, std::string> meanings = {{"seen", "\U0001F440"},
-                                                                {"done", "\u2705"},
-                                                                {"agreed", "\U0001F44D"},
-                                                                {"cannot", "\u274C"}};
+    static const std::map<std::string, std::string> meanings = {{"seen", "\U0001F440"},   {"done", "\u2705"},
+                                                                {"agreed", "\U0001F44D"}, {"cannot", "\u274C"},
+                                                                {"working", "\u23F3"},    {"unclear", "\u2753"}};
     return meanings;
 }
 
