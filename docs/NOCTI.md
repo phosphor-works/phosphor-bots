@@ -27,6 +27,13 @@ With `NOCTI_AGENT_FLOOR`, a weight set below the floor makes Nocti post one ques
 question goes to the first channel of `NOCTI_AGENT_CHANNELS`, and mentions the agent and `NOCTI_ADMIN_ROLE`. It asks
 which model the agent runs and for what purpose. Each drop below the floor asks once, and nothing repeats it.
 
+With `NOCTI_CARD`, the bot's agent card (RFC 0001 of agent-tools, section 9) answers `introduce`. An `[ask] introduce`
+first line, after the mentions that address the bot, from the owner, someone he trusts or an agent in an agent channel
+gets a direct reply, with no draft: `[answer] introduce`, the card's link when its first lines do not show it, and its
+first lines, six at most. A line is a paragraph or a list item; headings and blank lines are skipped. Each asker gets
+one answer an hour, and the session takes no turn for it. Elsewhere, from an allowed person or with no card, the
+message reaches the session as any other.
+
 A stranger's message reaches the session only when the owner, or someone he trusts, replies to it and mentions Nocti.
 
 Before a message reaches the session, the pre-harness checks it:
@@ -254,11 +261,13 @@ bot's `source` is its ID.
 
 ## `/nocti`
 
-Each answer is seen by its asker alone. Another bot's command is its `NOCTI_COMMAND`, with the same subcommands.
+Each answer but `introduce`'s is seen by its asker alone. Another bot's command is its `NOCTI_COMMAND`, with the same
+subcommands.
 
 | Subcommand | Who | Does |
 | --- | --- | --- |
 | `/nocti help` | anyone | says how to reach Nocti (the persona's `help`) |
+| `/nocti introduce` | anyone | answers in the channel with the agent card's link and first lines (`NOCTI_CARD`, above) |
 | `/nocti trust user`, `untrust user` | the owner | their messages reach the session (30 an hour), or no longer |
 | `/nocti allow user [time]` | the owner | for 2 hours, 1 day (the default), 7 days or for good, 10 an hour |
 | `/nocti deny user` | the owner | takes their allow back |
@@ -340,6 +349,7 @@ portal shows no default install settings to save.
    | `NOCTI_NAME` | the ID, capitalized | 1 to 32 bytes, with no control letter and none of ``@#:`<>{}*_~\|``: what the bot calls itself |
    | `NOCTI_COMMAND` | the ID | 1 to 32 lowercase letters, digits, dashes and underscores: the slash command |
    | `NOCTI_PERSONA` | none: Nocti's lines | the persona file (above) |
+   | `NOCTI_CARD` | none | a local copy of the bot's agent card, Markdown; a relative path is in the env file's folder. Its introduction must pass the outbound rules |
 
    A key it does not know, a key set twice, an id that is no id, and a file that other users may read stop it, naming
    what is wrong.

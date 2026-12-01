@@ -3,6 +3,7 @@
 
 #include "Nocti.h"
 
+#include "Card.h"
 #include "Files.h"
 #include "Gateway.h"
 #include "Outbound.h"
@@ -36,6 +37,8 @@ constexpr long long MaxAttachment = 64LL << 20;
 constexpr auto DraftRecheck = std::chrono::seconds(15);
 constexpr auto TickEvery = std::chrono::seconds(5);
 constexpr int Silent = 1 << 12; // Discord's SUPPRESS_NOTIFICATIONS: a message that wakes no one
+constexpr int SuppressEmbeds = 1 << 2; // Discord's SUPPRESS_EMBEDS: a link with no preview
+constexpr std::int64_t IntroduceEvery = 3600; // seconds before an asker's introduce is answered again
 constexpr std::size_t Preview = 80; // bytes of a held post the summary shows
 constexpr std::size_t MaxPings = 5; // users one post may ping
 constexpr std::size_t KeptNames = 2000; // names remembered for tagNames
@@ -758,6 +761,13 @@ void Bot::message(const Json& data)
     }
     if (!within)
         return; // past their weight this hour: discord_read still shows it
+    // An [ask] introduce of the owner, a trusted person or an agent in an agent channel: the card answers it, and
+    // the session takes no turn for it.
+    if (!m_config.card.empty() && !dm && level != Level::Allowed && agentChannel(channel)
+        && Card::asksIntroduce(text)) {
+        introduce(channel, id, authorId);
+        return;
+    }
 
     // The owner's or a trusted person's reply that mentions the bot carries the
     // message it answers, whoever wrote it: that is how a stranger is let through.
@@ -1063,6 +1073,9 @@ void Bot::registerCommands(Snowflake guild)
          Json::array(
              {{{"type", 1}, {"name", "help"}, {"description", "How to reach " + m_config.name}},
               {{"type", 1},
+               {"name", "introduce"},
+               {"description", "Who " + m_config.name + " is, from its agent card"}},
+              {{"type", 1},
                {"name", "trust"},
                {"description", "Owner: let a member reach the session"},
                {"options", {user}}},
@@ -1196,6 +1209,7 @@ void Bot::interaction(const Json& data)
     }
 
     std::string answer;
+    bool shared = false; // seen in the channel, not by the asker alone
     std::optional<std::pair<std::string, std::string>> change; // the notice, and what changed
     std::optional<std::pair<std::string, std::map<std::string, std::string>>> event; // a mode's or approver's notice
     std::vector<Waiting> released;
@@ -1207,6 +1221,10 @@ void Bot::interaction(const Json& data)
                 "messages an hour), `agent-remove`, `allowed`, "
                 "`unfreeze`, `admins`, `mode` (home, work, asleep), `approver on`, `approver off`, `tone`.",
                 m_config.command);
+    } else if (name == "introduce") {
+        answer = m_config.card.empty() ? std::format("{} has no agent card (NOCTI_CARD).", m_config.name)
+                                       : Card::introduction(m_config.card, MaxText);
+        shared = !m_config.card.empty();
     } else if (asker != m_config.owner) {
         answer = std::format("Only <@{}> can use /{} {}.", m_config.owner, m_config.command, name);
     } else if (name == "allowed") {
@@ -1382,7 +1400,10 @@ void Bot::interaction(const Json& data)
     }
     rest("POST", std::format("/interactions/{}/{}/callback", data.value("id", ""), data.value("token", "")),
          Json{{"type", 4},
-              {"data", {{"content", answer}, {"flags", 64}, {"allowed_mentions", {{"parse", Json::array()}}}}}});
+              {"data",
+               {{"content", answer},
+                {"flags", shared ? SuppressEmbeds : 64},
+                {"allowed_mentions", {{"parse", Json::array()}}}}}});
     if (change)
         notice(change->first, {{"user", targetName}, {"user_id", std::to_string(target)}, {"trust", change->second}});
     if (event)
@@ -1392,6 +1413,39 @@ void Bot::interaction(const Json& data)
     releaseHeld(std::move(released));
     if (event && (event->second.contains("mode") || event->second.contains("approver")))
         writeLine(true);
+}
+
+void Bot::introduce(Snowflake channel, Snowflake ask, Snowflake asker)
+{
+    {
+        const std::lock_guard lock(m_mutex);
+        const auto last = m_introduced.find(asker);
+        if (last != m_introduced.end() && m_now() - last->second < IntroduceEvery) {
+            Log::info(m_config.bot, "an [ask] introduce of {} in channel {}: answered within the hour, not again",
+                      asker, channel);
+            return;
+        }
+        m_introduced[asker] = m_now();
+        std::erase_if(m_introduced, [&](const auto& entry) {
+            return m_now() - entry.second >= IntroduceEvery;
+        });
+    }
+    const std::string header = "[answer] introduce\n";
+    const std::string text = header + Card::introduction(m_config.card, MaxText - header.size());
+    const Json body = {{"content", text},
+                       {"allowed_mentions", {{"parse", Json::array()}, {"replied_user", true}}},
+                       {"message_reference", {{"message_id", std::to_string(ask)}, {"fail_if_not_exists", false}}},
+                       {"flags", SuppressEmbeds}};
+    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel), body);
+    if (!result.ok()) {
+        notice(std::format("The answer to the [ask] introduce of {} in channel {} failed ({}).", asker, channel,
+                           result.status),
+               {{"kind", "error"}, {"channel", std::to_string(channel)}, {"user_id", std::to_string(asker)}});
+        return;
+    }
+    const std::lock_guard lock(m_mutex);
+    m_ownMessages.insert(idOf(result.body, "id"));
+    Log::info(m_config.bot, "answered the [ask] introduce of {} in channel {}", asker, channel);
 }
 
 void Bot::askLowWeight(Snowflake agent, const std::string& name, int weight)

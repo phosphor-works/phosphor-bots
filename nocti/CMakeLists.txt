@@ -6,6 +6,7 @@ configure_file(src/Version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h 
 
 add_library(nocti_core STATIC
     src/Away.cpp
+    src/Card.cpp
     src/Config.cpp
     src/Direct.cpp
     src/Nocti.cpp
@@ -24,6 +25,7 @@ install(TARGETS nocti RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 if(BUILD_TESTING)
     add_executable(nocti_tests
         tests/AwayTest.cpp
+        tests/CardTest.cpp
         tests/ConfigTest.cpp
         tests/DirectTest.cpp
         tests/NoctiTest.cpp

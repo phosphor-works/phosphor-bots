@@ -614,6 +614,96 @@ TEST(NoctiAgents, NoFloorNoQuestion)
 
 namespace {
 
+const std::string IntroCard =
+    "# Nocti\n\nNocti, the owner's session.\n\n- Owner: sam.\n- Code: "
+    "[bots](https://example.org/bots).\n";
+const std::string IntroText = "Nocti, the owner's session.\n- Owner: sam.\n- Code: [bots](https://example.org/bots).";
+
+/// The posts in @p channel.
+std::vector<Json> postsIn(World& w, Snowflake channel)
+{
+    const std::lock_guard lock(w.mutex);
+    std::vector<Json> out;
+    for (const auto& [where, body] : w.posted)
+        if (where == channel)
+            out.push_back(body);
+    return out;
+}
+
+} // namespace
+
+TEST(NoctiIntroduce, TheCommandAnswersAnyoneInTheChannel)
+{
+    World w({}, false, [](Config& config) {
+        config.card = IntroCard;
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::interactionOf(Stranger, "introduce")});
+    ASSERT_EQ(w.interactionAnswers.size(), 1u);
+    const Json& data = w.interactionAnswers[0]["data"];
+    EXPECT_EQ(data["content"], IntroText);
+    EXPECT_EQ(data["flags"].get<int>() & 64, 0) << "seen in the channel, not by the asker alone";
+    EXPECT_TRUE(w.events().empty());
+
+    World none;
+    none.bot->handle({"INTERACTION_CREATE", World::interactionOf(Owner, "introduce")});
+    ASSERT_EQ(none.interactionAnswers.size(), 1u);
+    EXPECT_NE(std::string(none.interactionAnswers[0]["data"]["content"]).find("no agent card"), std::string::npos);
+    EXPECT_NE(none.interactionAnswers[0]["data"]["flags"].get<int>() & 64, 0);
+}
+
+TEST(NoctiIntroduce, AnAskIsAnsweredDirectlyOnceAnHourWithNoTurn)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+        config.card = IntroCard;
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 10)});
+    w.out.str("");
+
+    const Json ask = w.say(w.botMessage(AgentBot, "<@900> [ask] introduce", Elsewhere));
+    auto answers = postsIn(w, Elsewhere);
+    ASSERT_EQ(answers.size(), 1u);
+    EXPECT_EQ(answers[0]["content"], "[answer] introduce\n" + IntroText);
+    EXPECT_EQ(answers[0]["message_reference"]["message_id"], ask["id"]) << "a reply to the ask";
+    EXPECT_EQ(answers[0]["allowed_mentions"]["parse"], Json::array());
+    EXPECT_TRUE(w.messages[OwnerDm].empty()) << "no draft";
+    EXPECT_TRUE(w.events().empty()) << "the session takes no turn";
+
+    w.say(w.botMessage(AgentBot, "<@900> [ask] introduce", Elsewhere));
+    EXPECT_EQ(postsIn(w, Elsewhere).size(), 1u) << "once an hour for each asker";
+    EXPECT_TRUE(w.events().empty());
+
+    w.say(w.messageOf(Owner, "<@900> [ask] introduce", Elsewhere, true));
+    w.say(w.messageOf(Trusted, "<@900>\n[ask] introduce", Elsewhere, true));
+    EXPECT_EQ(postsIn(w, Elsewhere).size(), 3u) << "the owner and a trusted person, each once";
+    EXPECT_TRUE(w.events().empty());
+
+    w.offset += 3601;
+    w.say(w.botMessage(AgentBot, "<@900> [ask] introduce", Elsewhere));
+    EXPECT_EQ(postsIn(w, Elsewhere).size(), 4u) << "an hour later, again";
+}
+
+TEST(NoctiIntroduce, OutsideTheAgentChannelsOrFromAnAllowedPersonTheSessionHearsIt)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+        config.card = IntroCard;
+    });
+    w.say(w.messageOf(Owner, "<@900> [ask] introduce", General, true));
+    w.say(w.messageOf(Allowed, "<@900> [ask] introduce", Elsewhere, true));
+    EXPECT_TRUE(w.posted.empty());
+    EXPECT_EQ(w.events().size(), 2u);
+
+    World none({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+    });
+    none.say(none.messageOf(Owner, "<@900> [ask] introduce", Elsewhere, true));
+    EXPECT_TRUE(none.posted.empty()) << "with no card the session answers";
+    EXPECT_EQ(none.events().size(), 1u);
+}
+
+namespace {
+
 /// One of the bot's own posts, as the gateway brings it back.
 Json ownPost(World& w, Snowflake channel)
 {
