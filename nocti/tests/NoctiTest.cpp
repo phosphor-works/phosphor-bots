@@ -28,6 +28,9 @@ constexpr Snowflake General = 50;
 constexpr Snowflake Elsewhere = 60;
 constexpr Snowflake OwnerDm = 70;
 constexpr Snowflake ApproverDm = 75; ///< anyone else's DM with Nocti
+constexpr Snowflake Role = 800; ///< a role of NOCTI_ROLES
+constexpr Snowflake OwnRole = 810; ///< the bot's managed role
+constexpr Snowflake OtherRole = 820;
 
 int nextStamp()
 {
@@ -412,6 +415,46 @@ TEST(Nocti, ABotIsHeardOnlyWhenAllowed)
     ASSERT_EQ(events.size(), 1u);
     EXPECT_EQ(events[0]["content"], "<@900> hi from an allowed bot");
     EXPECT_EQ(events[0]["meta"]["trust"].get<std::string>().rfind("allowed", 0), 0u);
+}
+
+TEST(NoctiRoles, AMentionOfANamedRoleIsAMentionOfTheBot)
+{
+    World w({}, false, [](Config& config) {
+        config.roles = {Role};
+    });
+    Json other = w.messageOf(Owner, "<@&820> anyone?");
+    other["mention_roles"] = Json::array({std::to_string(OtherRole)});
+    w.say(other);
+    EXPECT_TRUE(w.events().empty()) << "a role the config does not name";
+    Json named = w.messageOf(Owner, "<@&800> anyone?");
+    named["mention_roles"] = Json::array({std::to_string(Role)});
+    w.say(named);
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0]["meta"]["message_id"], named["id"]);
+}
+
+TEST(NoctiRoles, TheBotsOwnManagedRoleCounts)
+{
+    World w;
+    Json m = w.messageOf(Owner, "<@&810> look");
+    m["mention_roles"] = Json::array({std::to_string(OwnRole)});
+    w.say(m);
+    EXPECT_TRUE(w.events().empty()) << "not known before the gateway names it";
+    w.bot->handle({"GUILD_CREATE",
+                   {{"id", std::to_string(Guild)},
+                    {"roles",
+                     Json::array({{{"id", std::to_string(OtherRole)}, {"tags", {{"bot_id", "901"}}}},
+                                  {{"id", std::to_string(OwnRole)}, {"tags", {{"bot_id", std::to_string(Me)}}}}})}}});
+    w.out.str("");
+    Json again = w.messageOf(Owner, "<@&810> look");
+    again["mention_roles"] = Json::array({std::to_string(OwnRole)});
+    w.say(again);
+    ASSERT_EQ(w.events().size(), 1u);
+    Json others = w.messageOf(Owner, "<@&820> look");
+    others["mention_roles"] = Json::array({std::to_string(OtherRole)});
+    w.say(others);
+    EXPECT_EQ(w.events().size(), 1u) << "another bot's managed role";
 }
 
 TEST(Nocti, AnAllowedPersonHasTenAnHour)

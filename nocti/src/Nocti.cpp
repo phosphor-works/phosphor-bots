@@ -546,10 +546,14 @@ void Bot::handle(const GatewayEvent& event)
     } else if (event.type == "GUILD_CREATE") {
         if (const Snowflake guild = idOf(event.data, "id"))
             keepEmojis(guild, event.data.contains("emojis") ? event.data["emojis"] : Json());
+        keepOwnRoles(event.data.contains("roles") ? event.data["roles"] : Json());
         registerCommands(idOf(event.data, "id"));
     } else if (event.type == "GUILD_EMOJIS_UPDATE") {
         if (const Snowflake guild = idOf(event.data, "guild_id"))
             keepEmojis(guild, event.data.contains("emojis") ? event.data["emojis"] : Json());
+    } else if (event.type == "GUILD_ROLE_CREATE" || event.type == "GUILD_ROLE_UPDATE") {
+        if (event.data.contains("role"))
+            keepOwnRoles(Json::array({event.data["role"]}));
     } else if (event.type == "MESSAGE_CREATE") {
         message(event.data);
     } else if (event.type == "MESSAGE_REACTION_ADD") {
@@ -557,6 +561,37 @@ void Bot::handle(const GatewayEvent& event)
     } else if (event.type == "INTERACTION_CREATE") {
         interaction(event.data);
     }
+}
+
+void Bot::keepOwnRoles(const Json& roles)
+{
+    if (!roles.is_array())
+        return;
+    const std::lock_guard lock(m_mutex);
+    for (const auto& role : roles) {
+        // Discord marks a bot's managed role with tags.bot_id.
+        if (role.is_object() && role.contains("tags") && m_me && idOf(role["tags"], "bot_id") == m_me)
+            if (const Snowflake id = idOf(role, "id"))
+                m_ownRoles.insert(id);
+    }
+}
+
+bool Bot::mentions(const Json& data)
+{
+    if (data.contains("mentions") && data["mentions"].is_array()) {
+        for (const auto& user : data["mentions"])
+            if (idOf(user, "id") == m_me)
+                return true;
+    }
+    if (data.contains("mention_roles") && data["mention_roles"].is_array()) {
+        const std::lock_guard lock(m_mutex);
+        for (const auto& role : data["mention_roles"]) {
+            const auto id = role.is_string() ? parseSnowflake(role.get<std::string>()) : std::nullopt;
+            if (id && (m_config.roles.contains(*id) || m_ownRoles.contains(*id)))
+                return true;
+        }
+    }
+    return false;
 }
 
 void Bot::message(const Json& data)
@@ -595,11 +630,7 @@ void Bot::message(const Json& data)
         }
     }
 
-    bool mentioned = false;
-    if (data.contains("mentions") && data["mentions"].is_array()) {
-        for (const auto& user : data["mentions"])
-            mentioned = mentioned || idOf(user, "id") == m_me;
-    }
+    const bool mentioned = mentions(data);
     const Json& referenced = data.contains("referenced_message") && data["referenced_message"].is_object()
         ? data["referenced_message"]
         : Json();
