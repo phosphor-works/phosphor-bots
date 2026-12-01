@@ -71,6 +71,8 @@ int People::hourlyWeight(Level level)
         return -1; // no limit
     case Level::Trusted:
         return 30;
+    case Level::Agent:
+        return 0; // its own: weight()
     case Level::Allowed:
         return 10;
     case Level::Stranger:
@@ -99,6 +101,8 @@ Level People::level(Snowflake user)
 {
     if (user == m_owner)
         return Level::Owner;
+    if (m_agents.contains(user))
+        return Level::Agent; // its own weight, though it may be trusted or allowed too
     if (trusted().contains(user))
         return Level::Trusted;
     expire();
@@ -118,9 +122,17 @@ std::set<Snowflake> People::trusted() const
     return out;
 }
 
+int People::weight(Snowflake user)
+{
+    const Level standing = level(user);
+    if (standing == Level::Agent)
+        return m_agents.at(user).weight;
+    return hourlyWeight(standing);
+}
+
 bool People::take(Snowflake user)
 {
-    const int weight = hourlyWeight(level(user));
+    const int weight = this->weight(user);
     if (weight < 0)
         return true;
     auto& times = m_heard[user];
@@ -135,7 +147,7 @@ bool People::take(Snowflake user)
 
 std::string People::heard(Snowflake user)
 {
-    const int weight = hourlyWeight(level(user));
+    const int weight = this->weight(user);
     if (weight <= 0)
         return {};
     auto& times = m_heard[user];
@@ -152,6 +164,8 @@ std::string People::describe(Snowflake user)
         return "owner";
     case Level::Trusted:
         return "trusted";
+    case Level::Agent:
+        return "agent";
     case Level::Allowed: {
         const Allow& allow = m_allowed.at(user);
         return allow.until ? "allowed until " + utcTime(allow.until) : "allowed for good";
@@ -193,6 +207,24 @@ std::optional<Allow> People::allow(Snowflake user, const std::string& name, std:
 bool People::deny(Snowflake user)
 {
     const bool had = m_allowed.erase(user) > 0;
+    if (had)
+        save();
+    return had;
+}
+
+std::optional<Agent> People::makeAgent(Snowflake user, const std::string& name, int weight)
+{
+    std::optional<Agent> before;
+    if (const auto it = m_agents.find(user); it != m_agents.end())
+        before = it->second;
+    m_agents[user] = {name, std::clamp(weight, MinAgentWeight, MaxAgentWeight), m_now()};
+    save();
+    return before;
+}
+
+bool People::removeAgent(Snowflake user)
+{
+    const bool had = m_agents.erase(user) > 0;
     if (had)
         save();
     return had;
@@ -286,6 +318,16 @@ void People::load()
                                     allow.value("until", std::int64_t(0))};
         }
     }
+    if (json.contains("agents") && json["agents"].is_object()) {
+        for (const auto& [id, agent] : json["agents"].items()) {
+            const auto user = parseSnowflake(id);
+            const int weight = agent.is_object() && agent.contains("weight") && agent["weight"].is_number_integer()
+                ? agent["weight"].get<int>()
+                : 0;
+            if (user && *user != m_owner && weight >= MinAgentWeight && weight <= MaxAgentWeight)
+                m_agents[*user] = {agent.value("name", ""), weight, agent.value("since", std::int64_t(0))};
+        }
+    }
 }
 
 void People::save() const
@@ -295,12 +337,16 @@ void People::save() const
     Json allowed = Json::object();
     for (const auto& [id, allow] : m_allowed)
         allowed[std::to_string(id)] = {{"name", allow.name}, {"since", allow.since}, {"until", allow.until}};
+    Json agents = Json::object();
+    for (const auto& [id, agent] : m_agents)
+        agents[std::to_string(id)] = {{"name", agent.name}, {"weight", agent.weight}, {"since", agent.since}};
     Json ice = Json::object();
     for (const auto& [id, entry] : m_ice)
         ice[std::to_string(id)] = {{"until", entry.until}, {"strikes", entry.strikes}};
     const Json state = {{"trusted", ids(m_trusted)},
                         {"untrusted", ids(m_untrusted)},
                         {"allowed", allowed},
+                        {"agents", agents},
                         {"ice", ice}};
     writeFileAtomically(m_path, state.dump(2) + "\n", "nocti");
 }
