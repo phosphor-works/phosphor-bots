@@ -31,6 +31,8 @@ constexpr Snowflake ApproverDm = 75; ///< anyone else's DM with Nocti
 constexpr Snowflake Role = 800; ///< a role of NOCTI_ROLES
 constexpr Snowflake OwnRole = 810; ///< the bot's managed role
 constexpr Snowflake OtherRole = 820;
+constexpr Snowflake AgentBot = 500; ///< a bot account
+constexpr Snowflake OtherBot = 510; ///< a bot that is no agent
 
 int nextStamp()
 {
@@ -310,6 +312,25 @@ struct World
                  {{"name", "nocti"}, {"options", Json::array({{{"name", sub}, {"type", 1}, {"options", options}}})}}}};
     }
 
+    /// /nocti agent user weight, with Discord's resolved user: a bot when @p bot.
+    static Json agentInteraction(Snowflake target, int weight, bool bot = true)
+    {
+        Json data = interactionOf(Owner, "agent", target);
+        data["data"]["options"][0]["options"].push_back({{"name", "weight"}, {"type", 4}, {"value", weight}});
+        data["data"]["resolved"] = {
+            {"users",
+             {{std::to_string(target), {{"id", std::to_string(target)}, {"username", "agent"}, {"bot", bot}}}}}};
+        return data;
+    }
+
+    /// A bot's message in @p channel that mentions the bot.
+    Json botMessage(Snowflake author, const std::string& text, Snowflake channel)
+    {
+        Json m = messageOf(author, text, channel, true);
+        m["author"]["bot"] = true;
+        return m;
+    }
+
     std::vector<Json> events()
     {
         std::vector<Json> list;
@@ -469,6 +490,77 @@ TEST(NoctiAgents, AnAgentChannelIsNamedInTheEventAndOpenThoughNotListed)
     EXPECT_EQ(events[0]["meta"]["channel_kind"], "agents");
     EXPECT_FALSE(events[1]["meta"].contains("channel_kind"));
     EXPECT_NO_THROW(w.bot->read({{"channel", std::to_string(Elsewhere)}}));
+}
+
+TEST(NoctiAgents, AnAgentIsHeardInTheAgentChannelsWithinItsWeight)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+        config.roles = {Role};
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 3)});
+    ASSERT_EQ(w.interactionAnswers.size(), 1u);
+    EXPECT_NE(std::string(w.interactionAnswers[0]["data"]["content"]).find("3 an hour"), std::string::npos);
+    auto events = w.events();
+    ASSERT_EQ(events.size(), 1u);
+    EXPECT_EQ(events[0]["meta"]["trust"], "agent") << "the session hears of the change";
+    w.out.str("");
+
+    w.say(w.botMessage(AgentBot, "<@900> in general", General));
+    EXPECT_TRUE(w.events().empty()) << "an agent is heard in the agent channels alone";
+
+    w.say(w.botMessage(AgentBot, "<@900> one", Elsewhere));
+    Json byRole = w.botMessage(AgentBot, "<@&800> two", Elsewhere);
+    byRole["mentions"] = Json::array();
+    byRole["mention_roles"] = Json::array({std::to_string(Role)});
+    w.say(byRole);
+    w.say(w.botMessage(AgentBot, "<@900> three", Elsewhere));
+    w.say(w.botMessage(AgentBot, "<@900> four", Elsewhere));
+    events = w.events();
+    ASSERT_EQ(events.size(), 3u) << "3 an hour, its weight";
+    EXPECT_EQ(events[0]["meta"]["trust"], "agent");
+    EXPECT_EQ(events[0]["meta"]["channel_kind"], "agents");
+    EXPECT_EQ(events[0]["meta"]["heard"], "1 of 3 this hour");
+    EXPECT_EQ(events[1]["content"], "<@&800> two") << "a role mention reaches the session too";
+
+    const Json allowed = w.bot->allowed(Json::object());
+    ASSERT_EQ(allowed["agents"].size(), 1u);
+    EXPECT_EQ(allowed["agents"][0]["id"], std::to_string(AgentBot));
+    EXPECT_EQ(allowed["agents"][0]["trust"], "agent");
+    EXPECT_EQ(allowed["agents"][0]["weight"], 3);
+}
+
+TEST(NoctiAgents, OnlyABotCanBeAnAgent)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(Stranger, 10, false)});
+    ASSERT_EQ(w.interactionAnswers.size(), 1u);
+    EXPECT_NE(std::string(w.interactionAnswers[0]["data"]["content"]).find("no bot"), std::string::npos);
+    EXPECT_TRUE(w.bot->allowed(Json::object())["agents"].empty());
+    w.say(w.messageOf(Stranger, "<@900> am I an agent?", Elsewhere, true));
+    EXPECT_TRUE(w.events().empty()) << "a person stays a stranger";
+
+    w.bot->handle({"INTERACTION_CREATE", World::interactionOf(Stranger, "agent", AgentBot)});
+    EXPECT_NE(std::string(w.interactionAnswers[1]["data"]["content"]).find("Only <@100>"), std::string::npos);
+}
+
+TEST(NoctiAgents, ABotThatIsNoAgentStaysDropped)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+    });
+    w.say(w.botMessage(OtherBot, "<@900> hello", Elsewhere));
+    EXPECT_TRUE(w.events().empty());
+    EXPECT_TRUE(w.posted.empty()) << "not even greeted";
+
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 5)});
+    w.bot->handle({"INTERACTION_CREATE", World::interactionOf(Owner, "agent-remove", AgentBot)});
+    EXPECT_NE(std::string(w.interactionAnswers[1]["data"]["content"]).find("no more"), std::string::npos);
+    w.out.str("");
+    w.say(w.botMessage(AgentBot, "<@900> still here?", Elsewhere));
+    EXPECT_TRUE(w.events().empty()) << "removed, it is a stranger bot again";
 }
 
 TEST(Nocti, AnAllowedPersonHasTenAnHour)

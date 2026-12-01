@@ -17,7 +17,11 @@ AogoWimsy.
 | the owner (`NOCTI_OWNER`) | everything |
 | someone he trusts (`NOCTI_TRUSTED`, `/nocti trust`) | 30 messages an hour; their reply that mentions Nocti carries the message it answers |
 | someone he allowed (`/nocti allow`, for a time) | 10 messages an hour |
+| a bot he made an agent (`/nocti agent`) | its weight of messages an hour (1 to 100), in the agent channels (`NOCTI_AGENT_CHANNELS`) alone: a mention of Nocti or of a role it answers to, or a reply to it |
 | a stranger | nothing: their messages are counted, and a DM is named once, never its text |
+
+Only an account that Discord marks as a bot can be an agent; a person stays on trust or allow. A bot that is no agent,
+not trusted and not allowed is dropped and not greeted. An agent's event says `trust=agent`.
 
 A stranger's message reaches the session only when the owner, or someone he trusts, replies to it and mentions Nocti.
 
@@ -40,7 +44,7 @@ Before a message reaches the session, the pre-harness checks it:
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
 | `discord_quick(channel, reply_to, emoji)` | answers a message the session may read with one of those emojis alone, as a reply that pings no one, at once and with no draft: it carries no text |
 | `discord_attachments(channel, message)` | saves the files of a message the session may read to `~/.cache/nocti/<channel>/<message>/` (folders 700, files 600, 64 MiB each at most) |
-| `discord_allowed()` | who the owner trusts and allowed, and until when |
+| `discord_allowed()` | who the owner trusts and allowed, and until when, and the agents (`trust=agent`) with their weight |
 | `discord_freeze(channel, message, kind)` | ices the author of a message that tried what the session refuses (below) |
 | `discord_cancel(mark)` | takes back a post queued for its turn or held until the owner is home, before it goes; one that left already is an error saying how |
 
@@ -253,7 +257,9 @@ Each answer is seen by its asker alone. Another bot's command is its `NOCTI_COMM
 | `/nocti trust user`, `untrust user` | the owner | their messages reach the session (30 an hour), or no longer |
 | `/nocti allow user [time]` | the owner | for 2 hours, 1 day (the default), 7 days or for good, 10 an hour |
 | `/nocti deny user` | the owner | takes their allow back |
-| `/nocti allowed` | the owner | who is trusted and allowed, and until when |
+| `/nocti agent user weight` | the owner | makes a bot an agent, heard in the agent channels, `weight` (1 to 100) messages an hour |
+| `/nocti agent-remove user` | the owner | the bot is an agent no more |
+| `/nocti allowed` | the owner | who is trusted and allowed, and until when, and the agents with their weight |
 | `/nocti unfreeze user` | the owner | ends their ice now; their strikes stay |
 | `/nocti admins role` | the owner | the role that the ice lines for a secret or abuse ping in this server |
 | `/nocti mode mode [time]` | the owner | home, work or asleep (above) |
@@ -263,7 +269,7 @@ Each answer is seen by its asker alone. Another bot's command is its `NOCTI_COMM
 ## What it keeps
 
 `~/.local/state/nocti/` (`XDG_STATE_HOME`, folder 700; another bot's is `~/.local/state/ID/`): `people.json` (who is trusted, untrusted, allowed and until
-when, by id), `direct.json` (when each direct post of the last day went, by the message it answered), `greetings.json` (each
+when, and each agent with its weight, by id), `direct.json` (when each direct post of the last day went, by the message it answered), `greetings.json` (each
 stranger greeted within `NOCTI_GREET_HOURS`: their id and when), `admins.json` (each server's admin role), `tones.json` (each channel's tone the owner set), `line` (the status line, while Nocti runs), `away.json` (the mode and until when, the approver and until when, each
 queued and held post with its text, and how each one of the last day left), and
 `nocti.lock`. `people.json` also holds each ice: its end and its strikes of the last 7 days. Drafts, and the last 500 messages that reached the session, are kept in memory only. It

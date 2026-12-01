@@ -655,9 +655,13 @@ void Bot::message(const Json& data)
         if (m_people.iced(authorId))
             return; // only counted while the ice holds
     }
-    // A bot comes through only when the owner trusted or allowed it: then it is heard like a person, within the
-    // same hourly budget, which also stops two bots that answer each other. Any other bot is not even greeted.
+    // A bot comes through only when the owner trusted or allowed it, or made it an agent: then it is heard within
+    // its hourly budget, which also stops two bots that answer each other. Any other bot is not even greeted.
     if (bot && level == Level::Stranger)
+        return;
+    // An agent is a bot heard in the agent channels (NOCTI_AGENT_CHANNELS) alone; an account that is no bot is
+    // never one, whatever the state file says.
+    if (level == Level::Agent && (!bot || dm || !agentChannel(channel)))
         return;
     if (level == Level::Stranger) {
         if (!dm && addressed)
@@ -680,7 +684,7 @@ void Bot::message(const Json& data)
     const std::string text = data.value("content", "");
     const auto verdict = Preharness::inbound(text, level == Level::Owner);
     if (!verdict.reject.empty()) {
-        if (level == Level::Allowed && verdict.reject.starts_with("hidden-letter"))
+        if ((level == Level::Allowed || level == Level::Agent) && verdict.reject.starts_with("hidden-letter"))
             ice(channel, idOf(data, "guild_id"), id, authorId, "injection");
         notice(std::format("A message of {} ({}) in channel {} was rejected: {}. Its text does not reach you.",
                            displayName(author), authorId, channel, verdict.reject),
@@ -959,7 +963,22 @@ void Bot::registerCommands(Snowflake guild)
                {"name", "deny"},
                {"description", "Owner: take a member's allow back"},
                {"options", {user}}},
-              {{"type", 1}, {"name", "allowed"}, {"description", "Owner: who is trusted and allowed"}},
+              {{"type", 1},
+               {"name", "agent"},
+               {"description", "Owner: make a bot an agent, heard in the agent channels"},
+               {"options",
+                {user,
+                 {{"type", 4},
+                  {"name", "weight"},
+                  {"description", "Its messages an hour"},
+                  {"required", true},
+                  {"min_value", MinAgentWeight},
+                  {"max_value", MaxAgentWeight}}}}},
+              {{"type", 1},
+               {"name", "agent-remove"},
+               {"description", "Owner: a bot is an agent no more"},
+               {"options", {user}}},
+              {{"type", 1}, {"name", "allowed"}, {"description", "Owner: who is trusted, allowed and an agent"}},
               {{"type", 1},
                {"name", "unfreeze"},
                {"description", "Owner: end a member's ice now"},
@@ -1038,6 +1057,7 @@ void Bot::interaction(const Json& data)
     std::string modeValue;
     Snowflake toneChannel = 0;
     std::string toneValue;
+    int weight = 0;
     for (const auto& option : sub.value("options", Json::array())) {
         if (option.value("name", "") == "user")
             target = parseSnowflake(option.value("value", "")).value_or(0);
@@ -1051,10 +1071,16 @@ void Bot::interaction(const Json& data)
             toneChannel = parseSnowflake(option.value("value", "")).value_or(0);
         if (option.value("name", "") == "tone")
             toneValue = option.value("value", "");
+        if (option.value("name", "") == "weight" && option.contains("value") && option["value"].is_number_integer())
+            weight = option["value"].get<int>();
     }
     std::string targetName = std::to_string(target);
-    if (target && data["data"].contains("resolved") && data["data"]["resolved"].contains("users"))
-        targetName = displayName(data["data"]["resolved"]["users"].value(std::to_string(target), Json()));
+    bool targetIsBot = false;
+    if (target && data["data"].contains("resolved") && data["data"]["resolved"].contains("users")) {
+        const Json targetUser = data["data"]["resolved"]["users"].value(std::to_string(target), Json());
+        targetName = displayName(targetUser);
+        targetIsBot = targetUser.is_object() && targetUser.value("bot", false);
+    }
 
     std::string answer;
     std::optional<std::pair<std::string, std::string>> change; // the notice, and what changed
@@ -1064,7 +1090,8 @@ void Bot::interaction(const Json& data)
         answer = fillLine(m_config.persona.help, m_config.name, std::format("<@{}>", m_config.owner));
         if (asker == m_config.owner)
             answer += std::format(
-                "\nYours: `/{} trust`, `untrust`, `allow` (2h, 1d, 7d, permanent), `deny`, `allowed`, "
+                "\nYours: `/{} trust`, `untrust`, `allow` (2h, 1d, 7d, permanent), `deny`, `agent` (a bot, its "
+                "messages an hour), `agent-remove`, `allowed`, "
                 "`unfreeze`, `admins`, `mode` (home, work, asleep), `approver on`, `approver off`, `tone`.",
                 m_config.command);
     } else if (asker != m_config.owner) {
@@ -1083,6 +1110,11 @@ void Bot::interaction(const Json& data)
                                   allow.until ? "until <t:" + std::to_string(allow.until) + ":f>" : "for good");
         if (allowed.empty())
             answer += " no one";
+        answer += "\nAgents:";
+        for (const auto& [id, agent] : m_people.agents())
+            answer += std::format("\n- <@{}> {} an hour", id, agent.weight);
+        if (m_people.agents().empty())
+            answer += " none";
     } else if (name == "admins") {
         Snowflake role = 0;
         for (const auto& option : sub.value("options", Json::array()))
@@ -1180,6 +1212,32 @@ void Bot::interaction(const Json& data)
         change = {std::format("The owner allowed {} ({}) {}.", targetName, target,
                               seconds ? "until " + utcTime(m_now() + seconds) : "for good"),
                   "allowed"};
+    } else if (name == "agent") {
+        if (!targetIsBot) {
+            answer = std::format(
+                "<@{}> is no bot: only a bot account can be an agent. A person stays on trust or "
+                "allow.",
+                target);
+        } else if (weight < MinAgentWeight || weight > MaxAgentWeight) {
+            answer = std::format("The weight is {} to {} messages an hour.", MinAgentWeight, MaxAgentWeight);
+        } else {
+            const std::lock_guard lock(m_mutex);
+            const auto before = m_people.makeAgent(target, targetName, weight);
+            answer = std::format(
+                "<@{}> is an agent: its messages in the agent channels reach the session, {} an "
+                "hour.{}",
+                target, weight, before ? " (It replaces its weight.)" : "");
+            change = {std::format("The owner made {} ({}) an agent, {} messages an hour.", targetName, target, weight),
+                      "agent"};
+        }
+    } else if (name == "agent-remove") {
+        const std::lock_guard lock(m_mutex);
+        if (m_people.removeAgent(target)) {
+            answer = std::format("<@{}> is an agent no more.", target);
+            change = {std::format("The owner took {} ({}) off the agents.", targetName, target), "not an agent"};
+        } else {
+            answer = std::format("<@{}> was no agent.", target);
+        }
     } else if (name == "approver on") {
         const std::map<std::string, std::int64_t> spans = {{"2h", 7200}, {"1d", 86400}, {"7d", 604800}};
         const std::int64_t seconds = spans.contains(time) ? spans.at(time) : 86400;
@@ -1358,7 +1416,8 @@ void Bot::registerTools()
                    {{"type", "object"}, {"properties", {{"mark", {{"type", "string"}}}}}, {"required", {"mark"}}},
                    wrap(&Bot::cancel)});
     m_mcp.addTool({"discord_allowed",
-                   "Who the owner trusts and allowed, and until when.",
+                   "Who the owner trusts and allowed, and until when, and the agents (bots heard in the agent "
+                   "channels) with their weight an hour.",
                    {{"type", "object"}, {"properties", Json::object()}},
                    wrap(&Bot::allowed)});
 }
@@ -2392,9 +2451,19 @@ Json Bot::allowed(const Json&)
                            {"since", utcTime(allow.since)},
                            {"until", allow.until ? Json(utcTime(allow.until)) : Json()}});
     }
+    Json agents = Json::array();
+    for (const auto& [id, agent] : m_people.agents()) {
+        agents.push_back({{"id", std::to_string(id)},
+                          {"name", agent.name},
+                          {"trust", "agent"},
+                          {"weight", agent.weight},
+                          {"heard", m_people.heard(id)},
+                          {"since", utcTime(agent.since)}});
+    }
     return {{"owner", std::to_string(m_config.owner)},
             {"trusted", trusted},
             {"allowed", allowed},
+            {"agents", agents},
             {"now", utcTime(m_now())}};
 }
 

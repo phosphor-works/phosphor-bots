@@ -85,3 +85,45 @@ TEST(People, IceAndStrikes)
     EXPECT_EQ(people.strikes(3), 0);
     EXPECT_EQ(people.freeze(9), now + 7200) << "a stranger too";
 }
+
+TEST(People, AnAgentHasItsOwnWeight)
+{
+    std::int64_t now = 1'000'000;
+    People people(1, {2}, "", [&] {
+        return now;
+    });
+    EXPECT_FALSE(people.makeAgent(6, "Bot", 3));
+    EXPECT_EQ(people.level(6), Level::Agent);
+    EXPECT_EQ(people.describe(6), "agent");
+    for (int i = 0; i < 3; ++i)
+        EXPECT_TRUE(people.take(6));
+    EXPECT_FALSE(people.take(6)) << "its weight, not 30 nor 10";
+    EXPECT_EQ(people.heard(6), "3 of 3 this hour");
+    people.allow(7, "Other", 0);
+    EXPECT_TRUE(people.makeAgent(6, "Bot", 50)) << "it replaces the weight";
+    EXPECT_EQ(people.weight(6), 50);
+    people.makeAgent(7, "Other", 5);
+    EXPECT_EQ(people.level(7), Level::Agent) << "an agent's weight wins over an allow";
+    EXPECT_TRUE(people.removeAgent(7));
+    EXPECT_EQ(people.level(7), Level::Allowed);
+    EXPECT_FALSE(people.removeAgent(7));
+    EXPECT_EQ(people.makeAgent(8, "Big", 1000), std::nullopt);
+    EXPECT_EQ(people.weight(8), MaxAgentWeight);
+}
+
+TEST(People, AgentsAreKeptBetweenRuns)
+{
+    const auto path = std::filesystem::temp_directory_path() / ("nocti-agents-" + std::to_string(::getpid()) + ".json");
+    {
+        People people(1, {}, path.string());
+        people.makeAgent(6, "Bot", 12);
+        people.makeAgent(7, "Gone", 4);
+        people.removeAgent(7);
+    }
+    People again(1, {}, path.string());
+    EXPECT_EQ(again.level(6), Level::Agent);
+    EXPECT_EQ(again.weight(6), 12);
+    EXPECT_EQ(again.agents().at(6).name, "Bot");
+    EXPECT_EQ(again.level(7), Level::Stranger);
+    std::filesystem::remove(path);
+}
