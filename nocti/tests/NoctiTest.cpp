@@ -612,6 +612,93 @@ TEST(NoctiAgents, NoFloorNoQuestion)
     EXPECT_TRUE(w.posted.empty());
 }
 
+namespace {
+
+/// One of the bot's own posts, as the gateway brings it back.
+Json ownPost(World& w, Snowflake channel)
+{
+    Json post = w.messageOf(Me, "a post of the bot's", channel);
+    w.bot->handle({"MESSAGE_CREATE", post});
+    return post;
+}
+
+void reacts(World& w, Snowflake user, const Json& post, const std::string& emoji, Snowflake emojiId = 0)
+{
+    Json data = {{"user_id", std::to_string(user)},
+                 {"message_id", post["id"]},
+                 {"channel_id", post["channel_id"]},
+                 {"guild_id", std::to_string(Guild)},
+                 {"emoji", {{"name", emoji}, {"id", emojiId ? Json(std::to_string(emojiId)) : Json()}}}};
+    w.bot->handle({"MESSAGE_REACTION_ADD", data});
+}
+
+} // namespace
+
+TEST(NoctiReactionEvents, TheOwnersAndATrustedPersonsReachTheSession)
+{
+    World w;
+    const Json post = ownPost(w, General);
+    const Json others = w.say(w.messageOf(Trusted, "someone else's post"));
+    w.out.str("");
+    reacts(w, Owner, post, "\U0001F440");
+    reacts(w, Trusted, post, "phee_thumbsup", 777);
+    reacts(w, Allowed, post, "\U0001F44D");
+    reacts(w, Stranger, post, "\U0001F44D");
+    reacts(w, Owner, others, "\U0001F44D");
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 2u) << "an allowed person's, a stranger's and one on another's post are dropped";
+    EXPECT_EQ(events[0]["meta"]["kind"], "reaction");
+    EXPECT_EQ(events[0]["meta"]["trust"], "owner");
+    EXPECT_EQ(events[0]["meta"]["meaning"], "seen");
+    EXPECT_EQ(events[0]["meta"]["message_id"], post["id"]);
+    EXPECT_EQ(events[0]["meta"]["channel"], std::to_string(General));
+    EXPECT_EQ(events[1]["meta"]["author_id"], std::to_string(Trusted));
+    EXPECT_EQ(events[1]["meta"]["emoji"], "<:phee_thumbsup:777>");
+    EXPECT_EQ(events[1]["meta"]["meaning"], "agree") << "a drawn emoji's name holds the word";
+}
+
+TEST(NoctiReactionEvents, AnAgentsCostItsWeightInTheAgentChannels)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 2)});
+    const Json there = ownPost(w, Elsewhere);
+    const Json general = ownPost(w, General);
+    w.out.str("");
+    reacts(w, AgentBot, general, "\u2705");
+    EXPECT_TRUE(w.events().empty()) << "an agent is heard in the agent channels alone";
+    reacts(w, AgentBot, there, "\u23F3");
+    reacts(w, AgentBot, there, "\u2705");
+    reacts(w, AgentBot, there, "\u2753");
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 2u) << "its weight, 2 an hour";
+    EXPECT_EQ(events[0]["meta"]["trust"], "agent");
+    EXPECT_EQ(events[0]["meta"]["meaning"], "working");
+    EXPECT_EQ(events[1]["meta"]["meaning"], "done");
+    EXPECT_EQ(events[1]["meta"]["heard"], "2 of 2 this hour");
+    EXPECT_EQ(events[0]["meta"]["channel_kind"], "agents");
+    w.say(w.botMessage(AgentBot, "<@900> and a message", Elsewhere));
+    EXPECT_EQ(w.events().size(), 2u) << "the reactions took the weight that a message needs";
+}
+
+TEST(NoctiReactionEvents, TheOwnersCheckMarkOnADraftStaysAnAnswer)
+{
+    World w;
+    const Json asked = w.say(w.messageOf(Owner, "<@900> hi", General, true));
+    w.bot->post({{"channel", std::to_string(General)}, {"text", "hello"}});
+    const Snowflake draft = waitForDraft(w);
+    ASSERT_NE(draft, 0u);
+    Json echo = w.messageOf(Me, "the draft", OwnerDm, false, Json(), true);
+    echo["id"] = std::to_string(draft); // the gateway brings the draft back: one of the bot's own posts
+    w.bot->handle({"MESSAGE_CREATE", echo});
+    w.out.str("");
+    ownerReacts(w, draft, "\u2705");
+    for (const auto& event : w.events())
+        EXPECT_NE(event["meta"]["kind"], "reaction");
+    EXPECT_GE(w.count(General), 2u) << "the check mark posted the draft";
+}
+
 TEST(Nocti, AnAllowedPersonHasTenAnHour)
 {
     World w;
