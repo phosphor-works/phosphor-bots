@@ -657,6 +657,32 @@ TEST(NoctiReactionEvents, TheOwnersAndATrustedPersonsReachTheSession)
     EXPECT_EQ(events[1]["meta"]["meaning"], "agree") << "a drawn emoji's name holds the word";
 }
 
+TEST(NoctiReactionEvents, ThePersonasDrawnEmojisCarryTheirMeanings)
+{
+    World w({}, false, [](Config& config) {
+        config.persona.reactions = {{"seen", "phee_eyes"},
+                                    {"cannot", "phee_no"},
+                                    {"working", "phee_busy"},
+                                    {"unclear", "phee_huh"}};
+    });
+    const Json post = ownPost(w, General);
+    w.out.str("");
+    reacts(w, Owner, post, "phee_eyes", 7001);
+    reacts(w, Owner, post, "phee_busy", 7005);
+    reacts(w, Owner, post, "phee_huh", 7006);
+    reacts(w, Owner, post, "phee_no", 7004);
+    reacts(w, Owner, post, "phee_unclear", 7016);
+    reacts(w, Owner, post, "❓");
+    const auto events = w.events();
+    ASSERT_EQ(events.size(), 6u);
+    EXPECT_EQ(events[0]["meta"]["meaning"], "seen") << "the persona names it, though its name holds no word";
+    EXPECT_EQ(events[1]["meta"]["meaning"], "working");
+    EXPECT_EQ(events[2]["meta"]["meaning"], "unclear");
+    EXPECT_EQ(events[3]["meta"]["meaning"], "no") << "the persona's cannot is the word no";
+    EXPECT_EQ(events[4]["meta"]["meaning"], "unclear") << "a name that holds the word";
+    EXPECT_EQ(events[5]["meta"]["meaning"], "unclear");
+}
+
 TEST(NoctiReactionEvents, AnAgentsCostItsWeightInTheAgentChannels)
 {
     World w({}, false, [](Config& config) {
@@ -1371,7 +1397,7 @@ TEST(NoctiPersona, TheDefaultsAreNoctis)
     EXPECT_NE(text.find("as the bot Nocti"), std::string::npos);
     EXPECT_NE(text.find("<channel source=\"nocti\""), std::string::npos);
     EXPECT_EQ(text.find("<voice>"), std::string::npos) << "no persona, no voice";
-    EXPECT_NE(text.find("discord_react done (it takes seen off)"), std::string::npos);
+    EXPECT_NE(text.find("discord_react done (it takes seen and working off)"), std::string::npos);
 }
 
 TEST(NoctiPersona, TheInstructionsCarryTheNameAndTheVoice)
@@ -1475,6 +1501,53 @@ TEST(NoctiReactions, WithNoPersonaTheyAreUnicodeAndDoneTakesSeensPlace)
     EXPECT_TRUE(reacted(w, m, "✅"));
     EXPECT_FALSE(reacted(w, m, "\U0001F440")) << "done takes seen off";
     EXPECT_THROW(w.bot->react(with(at, "happy"), true), ToolError);
+}
+
+TEST(NoctiReactions, WorkingTakesSeensPlaceAndALaterStateTakesWorkings)
+{
+    World w;
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    w.bot->react(with(at, "seen"), true);
+    EXPECT_EQ(w.bot->react(with(at, "working"), true), "reacted");
+    EXPECT_TRUE(reacted(w, m, "⏳"));
+    EXPECT_FALSE(reacted(w, m, "\U0001F440")) << "working takes seen off";
+    w.bot->react(with(at, "✅"), true);
+    EXPECT_FALSE(reacted(w, m, "⏳")) << "done takes working off";
+    const Json n = w.say(w.messageOf(Owner, "<@900> fix the thing", General, true));
+    const Json other = {{"channel", std::to_string(General)}, {"message", n["id"]}};
+    w.bot->react(with(other, "seen"), true);
+    w.bot->react(with(other, "agreed"), true);
+    EXPECT_TRUE(reacted(w, n, "\U0001F440")) << "agreed leaves seen on";
+    w.bot->react(with(other, "working"), true);
+    EXPECT_EQ(w.bot->react(with(other, "unclear"), true), "reacted");
+    EXPECT_TRUE(reacted(w, n, "❓"));
+    EXPECT_FALSE(reacted(w, n, "\U0001F440"));
+    EXPECT_FALSE(reacted(w, n, "⏳")) << "unclear takes seen and working off";
+    EXPECT_TRUE(reacted(w, n, "\U0001F44D"));
+}
+
+TEST(NoctiReactions, WorkingAndUnclearTakeThePersonasEmojis)
+{
+    World w({}, false, [](Config& config) {
+        phee(config);
+        config.persona.reactions = {{"seen", "phee_eyes"}, {"working", "phee_working"}, {"unclear", "phee_unclear"}};
+    });
+    w.appEmojis =
+        Json::array({emojiOf("phee_eyes", 7001), emojiOf("phee_working", 7005), emojiOf("phee_unclear", 7006)});
+    const Json m = w.say(w.messageOf(Owner, "<@900> look", General, true));
+    const Json at = {{"channel", std::to_string(General)}, {"message", m["id"]}};
+    w.bot->react(with(at, "seen"), true);
+    w.bot->react(with(at, "⏳"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_working:7005")) << "the Unicode emoji names the meaning too";
+    EXPECT_FALSE(reacted(w, m, "phee_eyes:7001"));
+    w.bot->react(with(at, "unclear"), true);
+    EXPECT_TRUE(reacted(w, m, "phee_unclear:7006"));
+    EXPECT_FALSE(reacted(w, m, "phee_working:7005"));
+    w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "unclear"}});
+    EXPECT_EQ(w.posted.back().second["content"], "<:phee_unclear:7006>");
+    w.bot->quick({{"channel", std::to_string(General)}, {"reply_to", m["id"]}, {"emoji", "⏳"}});
+    EXPECT_EQ(w.posted.back().second["content"], "<:phee_working:7005>");
 }
 
 TEST(NoctiReactions, APersonaReactsWithTheServersEmojis)

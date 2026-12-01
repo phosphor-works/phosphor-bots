@@ -82,7 +82,11 @@ TEST(NoctiPersona, TheReactionsNameServerEmojis)
     EXPECT_EQ(persona.reactions.at("agreed"), "phee_thumbsup");
     EXPECT_FALSE(persona.reactions.contains("cannot")) << "a meaning left out keeps its Unicode emoji";
     EXPECT_TRUE(parsePersona("").reactions.empty());
-    EXPECT_NE(failure("## reactions\nhappy: phee_done\n").find("not seen, done, agreed or cannot"), std::string::npos);
+    EXPECT_NE(failure("## reactions\nhappy: phee_done\n").find("not seen, working, done, agreed, cannot or unclear"),
+              std::string::npos);
+    const Persona more = parsePersona("## reactions\nworking: phee_working\nunclear: :phee_unclear:\n");
+    EXPECT_EQ(more.reactions.at("working"), "phee_working");
+    EXPECT_EQ(more.reactions.at("unclear"), "phee_unclear");
     EXPECT_NE(failure("## reactions\nseen: phee eyes\n").find("not an emoji name"), std::string::npos);
     EXPECT_NE(failure("## reactions\nseen: a\n").find("not an emoji name"), std::string::npos);
     EXPECT_NE(failure("## reactions\nseen: phee_eyes\nseen: phee_eyes2\n").find("set twice"), std::string::npos);

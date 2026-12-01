@@ -63,3 +63,5 @@ seen: phee_eyes
 done: phee_done
 agreed: phee_thumbsup
 cannot: phee_no
+working: phee_working
+unclear: phee_unclear

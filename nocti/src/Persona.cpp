@@ -54,8 +54,8 @@ std::map<std::string, std::string> parseReactions(const std::string& body)
         if (name.size() > 2 && name.front() == ':' && name.back() == ':')
             name = name.substr(1, name.size() - 2);
         if (!reactionMeanings().contains(meaning))
-            throw std::runtime_error(
-                std::format("## reactions: \"{}\" is not seen, done, agreed or cannot, then a colon", meaning));
+            throw std::runtime_error(std::format(
+                "## reactions: \"{}\" is not seen, working, done, agreed, cannot or unclear, then a colon", meaning));
         if (!emojiName(name))
             throw std::runtime_error(
                 std::format("## reactions: {}: \"{}\" is not an emoji name (2 to 32 letters, digits and underscores)",
