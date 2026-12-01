@@ -160,3 +160,24 @@ TEST(NoctiConfig, AgentChannels)
               }).find("NOCTI_AGENT_CHANNELS"),
               std::string::npos);
 }
+
+TEST(NoctiConfig, AgentFloorAndAdminRole)
+{
+    const Config config = parseConfig({{"NOCTI_TOKEN", "t"},
+                                       {"NOCTI_OWNER", "42"},
+                                       {"NOCTI_AGENT_CHANNELS", "700,600"},
+                                       {"NOCTI_AGENT_FLOOR", "5"},
+                                       {"NOCTI_ADMIN_ROLE", "830"}});
+    EXPECT_EQ(config.agentFloor, 5);
+    EXPECT_EQ(config.adminRole, 830u);
+    EXPECT_EQ(config.firstAgentChannel, 700u) << "the first as written, not the lowest";
+    EXPECT_EQ(parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}}).agentFloor, 0) << "off by default";
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_AGENT_FLOOR", "101"}});
+              }).find("NOCTI_AGENT_FLOOR"),
+              std::string::npos);
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_ADMIN_ROLE", "admins"}});
+              }).find("NOCTI_ADMIN_ROLE"),
+              std::string::npos);
+}
