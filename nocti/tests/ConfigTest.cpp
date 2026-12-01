@@ -138,3 +138,14 @@ TEST(NoctiConfig, TheFoldersAndThePersonaAreTheBots)
               std::string::npos);
     std::filesystem::remove_all(dir);
 }
+
+TEST(NoctiConfig, Roles)
+{
+    const Config config = parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_ROLES", "500,501"}});
+    EXPECT_EQ(config.roles, (std::set<Snowflake>{500, 501}));
+    EXPECT_TRUE(parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}}).roles.empty());
+    EXPECT_NE(failure([] {
+                  parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_ROLES", "bots"}});
+              }).find("NOCTI_ROLES"),
+              std::string::npos);
+}

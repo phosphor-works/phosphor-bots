@@ -236,7 +236,7 @@ bot's `source` is its ID.
 
 | `kind` | When | Its attributes |
 | --- | --- | --- |
-| `message` | a message addressed to Nocti (a mention, a reply to Nocti, a DM) from the owner or someone he trusts or allowed, within their weight, past the pre-harness | `author`, `author_id`, `channel`, `channel_name`, `message_id`, `reply_to`, `trust`, `heard`, `caution`, `let_through_by`, `attachments`, `reply`, `tone`, `mode` (away from home) |
+| `message` | a message addressed to Nocti (a mention of it or of a role it answers to, a reply to Nocti, a DM) from the owner or someone he trusts or allowed, within their weight, past the pre-harness | `author`, `author_id`, `channel`, `channel_name`, `message_id`, `reply_to`, `trust`, `heard`, `caution`, `let_through_by`, `attachments`, `reply`, `tone`, `mode` (away from home) |
 | `draft` | the owner or the approver answered a draft | `draft`, `status` (`sent`, `not sent`), `by` (`owner`, `approver`), `channel`, `message_id` |
 | `queued` | a queued post went at its turn, or failed | `mark`, `status` (`sent`, `failed`), `channel`, `message_id` |
 | `dm` | a stranger wrote to Nocti in DMs: their name, never their words | `author`, `author_id` |
@@ -317,6 +317,7 @@ portal shows no default install settings to save.
    | `NOCTI_OWNER` | none (needed) | the owner's Discord user id |
    | `NOCTI_TRUSTED` | none | ids that start trusted, separated by commas |
    | `NOCTI_CHANNELS` | every channel the bot sees | the channel ids it reads and posts in; a thread of one counts as it |
+   | `NOCTI_ROLES` | none | role ids whose mention counts as a mention of the bot; its own managed role always counts |
    | `NOCTI_DIRECT` | `1` | `0`: every post is a draft |
    | `NOCTI_DIRECT_MINUTES` | `30` | 10 to 120: the interval of the direct posts that take one |
    | `NOCTI_GREET_HOURS` | `24` | 1 to 720: hours before a stranger is greeted again |

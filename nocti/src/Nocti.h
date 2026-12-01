@@ -145,6 +145,10 @@ private:
     /// Keeps the emojis, by name, of a server (GUILD_CREATE, GUILD_EMOJIS_UPDATE, its REST list) or of
     /// the application (@p guild Application, its REST list).
     void keepEmojis(Snowflake guild, const nlohmann::json& emojis);
+    /// Keeps the bot's own managed role among @p roles (GUILD_CREATE's, or GUILD_ROLE_CREATE's one).
+    void keepOwnRoles(const nlohmann::json& roles);
+    /// Whether @p data mentions the bot: the bot itself, a role of NOCTI_ROLES or its own managed role.
+    bool mentions(const nlohmann::json& data);
     /// The key of the application's own emojis among the servers' (no server has id 0).
     static constexpr Snowflake Application = 0;
     /// The message @p message of @p channel, when the session may act on it: not a draft, not a stranger's.
@@ -212,6 +216,7 @@ private:
     std::map<Snowflake, std::int64_t> m_greeted; ///< a stranger's last greeting
     std::deque<std::int64_t> m_greetings; ///< everyone's, of the last hour
     std::map<Snowflake, Snowflake> m_admins; ///< server -> its admin role
+    std::set<Snowflake> m_ownRoles; ///< the bot's managed roles, one a server, as the gateway gives them
     std::map<Snowflake, Snowflake> m_copies; ///< an approver's copy -> its draft
     std::map<Snowflake, Snowflake> m_dms; ///< a user -> Nocti's DM with them
     std::map<std::string, Snowflake> m_permissions; ///< an open permission prompt -> its card
