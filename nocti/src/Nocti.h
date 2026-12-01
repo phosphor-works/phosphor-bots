@@ -167,6 +167,9 @@ private:
                               const std::vector<std::string>& files);
     void notice(const std::string& text, std::map<std::string, std::string> meta);
     void greet(const nlohmann::json& message);
+    /// Asks @p agent, in the first agent channel and with the admin role, which model it runs and for what:
+    /// once, when the owner set its weight below NOCTI_AGENT_FLOOR.
+    void askLowWeight(Snowflake agent, const std::string& name, int weight);
     /// Posts an ice's line in reply to @p message and ices its author.
     nlohmann::json ice(Snowflake channel, Snowflake guild, Snowflake message, Snowflake author,
                        const std::string& kind);

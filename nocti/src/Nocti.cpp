@@ -1058,6 +1058,7 @@ void Bot::interaction(const Json& data)
     Snowflake toneChannel = 0;
     std::string toneValue;
     int weight = 0;
+    bool lowWeight = false;
     for (const auto& option : sub.value("options", Json::array())) {
         if (option.value("name", "") == "user")
             target = parseSnowflake(option.value("value", "")).value_or(0);
@@ -1223,6 +1224,9 @@ void Bot::interaction(const Json& data)
         } else {
             const std::lock_guard lock(m_mutex);
             const auto before = m_people.makeAgent(target, targetName, weight);
+            // A drop below the floor: from at or above it, or a new agent below it. Once a drop, never again by itself.
+            lowWeight = m_config.agentFloor > 0 && weight < m_config.agentFloor
+                && (!before || before->weight >= m_config.agentFloor);
             answer = std::format(
                 "<@{}> is an agent: its messages in the agent channels reach the session, {} an "
                 "hour.{}",
@@ -1271,9 +1275,48 @@ void Bot::interaction(const Json& data)
         notice(change->first, {{"user", targetName}, {"user_id", std::to_string(target)}, {"trust", change->second}});
     if (event)
         notice(event->first, event->second);
+    if (lowWeight)
+        askLowWeight(target, targetName, weight);
     releaseHeld(std::move(released));
     if (event && (event->second.contains("mode") || event->second.contains("approver")))
         writeLine(true);
+}
+
+void Bot::askLowWeight(Snowflake agent, const std::string& name, int weight)
+{
+    const Snowflake channel = m_config.firstAgentChannel;
+    if (!channel)
+        return;
+    Json pings = {{"users", {std::to_string(agent)}}, {"roles", Json::array()}, {"replied_user", false}};
+    std::string text = std::format("<@{}>", agent);
+    if (m_config.adminRole) {
+        text += std::format(" <@&{}>", m_config.adminRole);
+        pings["roles"].push_back(std::to_string(m_config.adminRole));
+    }
+    text += " Which model do you run, and for what purpose?";
+    const DiscordResult result = rest("POST", std::format("/channels/{}/messages", channel),
+                                      Json{{"content", text}, {"allowed_mentions", pings}});
+    std::map<std::string, std::string> meta = {{"user", name},
+                                               {"user_id", std::to_string(agent)},
+                                               {"channel", std::to_string(channel)},
+                                               {"weight", std::to_string(weight)}};
+    if (!result.ok()) {
+        meta["kind"] = "error";
+        notice(std::format("The question to the agent {} ({}), whose weight fell below {}, failed in channel {} ({}).",
+                           name, agent, m_config.agentFloor, channel, result.status),
+               meta);
+        return;
+    }
+    const Snowflake posted = idOf(result.body, "id");
+    {
+        const std::lock_guard lock(m_mutex);
+        m_ownMessages.insert(posted);
+    }
+    meta["message_id"] = std::to_string(posted);
+    notice(std::format("The agent {} ({}) fell to {} an hour, below {}: {} asked it in channel {} which model it runs "
+                       "and for what purpose.",
+                       name, agent, weight, m_config.agentFloor, m_config.name, channel),
+           meta);
 }
 
 // ── The tools ─────────────────────────────────────────────────────────────

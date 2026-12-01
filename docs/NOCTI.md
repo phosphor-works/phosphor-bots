@@ -23,6 +23,10 @@ AogoWimsy.
 Only an account that Discord marks as a bot can be an agent; a person stays on trust or allow. A bot that is no agent,
 not trusted and not allowed is dropped and not greeted. An agent's event says `trust=agent`.
 
+With `NOCTI_AGENT_FLOOR`, a weight set below the floor makes Nocti post one question at once, with no draft. The
+question goes to the first channel of `NOCTI_AGENT_CHANNELS`, and mentions the agent and `NOCTI_ADMIN_ROLE`. It asks
+which model the agent runs and for what purpose. Each drop below the floor asks once, and nothing repeats it.
+
 A stranger's message reaches the session only when the owner, or someone he trusts, replies to it and mentions Nocti.
 
 Before a message reaches the session, the pre-harness checks it:
@@ -324,6 +328,8 @@ portal shows no default install settings to save.
    | `NOCTI_TRUSTED` | none | ids that start trusted, separated by commas |
    | `NOCTI_CHANNELS` | every channel the bot sees | the channel ids it reads and posts in; a thread of one counts as it |
    | `NOCTI_AGENT_CHANNELS` | none | channel ids where agents (`/nocti agent`) talk to it; it reads and posts there even when `NOCTI_CHANNELS` does not list them, and a message there carries `channel_kind=agents` |
+   | `NOCTI_AGENT_FLOOR` | `0` | 0 to 100: when the owner sets an agent's weight below it, Nocti asks the agent once, in the first agent channel, which model it runs and for what purpose; `0`: never |
+   | `NOCTI_ADMIN_ROLE` | none | the role id that this question mentions too, so that the admins can check if they must act |
    | `NOCTI_ROLES` | none | role ids whose mention counts as a mention of the bot; its own managed role always counts |
    | `NOCTI_DIRECT` | `1` | `0`: every post is a draft |
    | `NOCTI_DIRECT_MINUTES` | `30` | 10 to 120: the interval of the direct posts that take one |

@@ -31,6 +31,10 @@ struct Config
     std::set<Snowflake> channels; ///< NOCTI_CHANNELS: where it reads and posts; empty: every channel it sees
     std::set<Snowflake> roles; ///< NOCTI_ROLES: whose mention is the bot's; its managed role's is too
     std::set<Snowflake> agentChannels; ///< NOCTI_AGENT_CHANNELS: where agents talk to it; it reads and posts there
+    Snowflake firstAgentChannel =
+        0; ///< the first of NOCTI_AGENT_CHANNELS as written: where the low-weight question goes
+    int agentFloor = 0; ///< NOCTI_AGENT_FLOOR: an agent's weight set below it asks the agent once; 0: never
+    Snowflake adminRole = 0; ///< NOCTI_ADMIN_ROLE: the role the low-weight question mentions too
     bool direct = true; ///< NOCTI_DIRECT: 0 makes every post a draft
     int directMinutes = 30; ///< NOCTI_DIRECT_MINUTES: the interval of the posts that take one, 10 to 120
     int greetHours = 24; ///< NOCTI_GREET_HOURS: before a stranger is greeted again, 1 to 720

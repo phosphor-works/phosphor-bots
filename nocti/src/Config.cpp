@@ -19,9 +19,10 @@ namespace Nocti {
 namespace {
 
 const std::set<std::string> KnownKeys = {
-    "NOCTI_TOKEN",          "NOCTI_OWNER",       "NOCTI_TRUSTED",        "NOCTI_CHANNELS",      "NOCTI_DIRECT",
-    "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",         "NOCTI_NAME",
-    "NOCTI_COMMAND",        "NOCTI_PERSONA",     "NOCTI_ROLES",          "NOCTI_AGENT_CHANNELS"};
+    "NOCTI_TOKEN",  "NOCTI_OWNER",          "NOCTI_TRUSTED",     "NOCTI_CHANNELS",
+    "NOCTI_DIRECT", "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR",
+    "NOCTI_RELAY",  "NOCTI_NAME",           "NOCTI_COMMAND",     "NOCTI_PERSONA",
+    "NOCTI_ROLES",  "NOCTI_AGENT_CHANNELS", "NOCTI_AGENT_FLOOR", "NOCTI_ADMIN_ROLE"};
 
 [[noreturn]] void fail(const std::string& what)
 {
@@ -172,6 +173,16 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
     config.channels = ids("NOCTI_CHANNELS", get("NOCTI_CHANNELS"));
     config.roles = ids("NOCTI_ROLES", get("NOCTI_ROLES"));
     config.agentChannels = ids("NOCTI_AGENT_CHANNELS", get("NOCTI_AGENT_CHANNELS"));
+    if (const auto list = get("NOCTI_AGENT_CHANNELS"); !config.agentChannels.empty()) {
+        const auto first = trim(list.substr(0, list.find(',')));
+        config.firstAgentChannel = parseSnowflake(first).value_or(*config.agentChannels.begin());
+    }
+    if (const auto role = get("NOCTI_ADMIN_ROLE"); !role.empty()) {
+        const auto id = parseSnowflake(role);
+        if (!id)
+            fail(std::format("NOCTI_ADMIN_ROLE: \"{}\" is not an id (Developer Mode, right click, Copy ID)", role));
+        config.adminRole = *id;
+    }
     if (const auto direct = get("NOCTI_DIRECT"); !direct.empty()) {
         if (direct != "0" && direct != "1")
             fail(std::format("NOCTI_DIRECT: \"{}\" is not 0 or 1", direct));
@@ -196,6 +207,7 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
     };
     ranged("NOCTI_GREET_HOURS", 1, 720, config.greetHours);
     ranged("NOCTI_GREET_PER_HOUR", 0, 100, config.greetPerHour);
+    ranged("NOCTI_AGENT_FLOOR", 0, 100, config.agentFloor);
     if (const auto relay = get("NOCTI_RELAY"); !relay.empty()) {
         if (relay != "0" && relay != "1")
             fail(std::format("NOCTI_RELAY: \"{}\" is not 0 or 1", relay));

@@ -33,6 +33,7 @@ constexpr Snowflake OwnRole = 810; ///< the bot's managed role
 constexpr Snowflake OtherRole = 820;
 constexpr Snowflake AgentBot = 500; ///< a bot account
 constexpr Snowflake OtherBot = 510; ///< a bot that is no agent
+constexpr Snowflake AdminRole = 830;
 
 int nextStamp()
 {
@@ -561,6 +562,54 @@ TEST(NoctiAgents, ABotThatIsNoAgentStaysDropped)
     w.out.str("");
     w.say(w.botMessage(AgentBot, "<@900> still here?", Elsewhere));
     EXPECT_TRUE(w.events().empty()) << "removed, it is a stranger bot again";
+}
+
+TEST(NoctiAgents, AWeightBelowTheFloorAsksTheAgentOnce)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {General, Elsewhere};
+        config.firstAgentChannel = Elsewhere;
+        config.agentFloor = 5;
+        config.adminRole = AdminRole;
+    });
+    const auto questions = [&] {
+        const std::lock_guard lock(w.mutex);
+        std::vector<Json> out;
+        for (const auto& [channel, body] : w.posted)
+            if (channel == Elsewhere)
+                out.push_back(body);
+        return out;
+    };
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 10)});
+    EXPECT_TRUE(questions().empty()) << "at or above the floor";
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 3)});
+    auto asked = questions();
+    ASSERT_EQ(asked.size(), 1u) << "a drop below the floor asks";
+    const std::string text = asked[0]["content"];
+    EXPECT_NE(text.find("<@500>"), std::string::npos);
+    EXPECT_NE(text.find("<@&830>"), std::string::npos);
+    EXPECT_NE(text.find("model"), std::string::npos);
+    EXPECT_EQ(asked[0]["allowed_mentions"]["users"], Json::array({"500"}));
+    EXPECT_EQ(asked[0]["allowed_mentions"]["roles"], Json::array({"830"}));
+    EXPECT_TRUE(w.messages[OwnerDm].empty()) << "it goes directly, not as a draft";
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 2)});
+    w.bot->tick();
+    EXPECT_EQ(questions().size(), 1u) << "still below: no second question";
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 8)});
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 4)});
+    EXPECT_EQ(questions().size(), 2u) << "a new drop asks again";
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(OtherBot, 1)});
+    EXPECT_EQ(questions().size(), 3u) << "a new agent below the floor";
+}
+
+TEST(NoctiAgents, NoFloorNoQuestion)
+{
+    World w({}, false, [](Config& config) {
+        config.agentChannels = {Elsewhere};
+        config.firstAgentChannel = Elsewhere;
+    });
+    w.bot->handle({"INTERACTION_CREATE", World::agentInteraction(AgentBot, 1)});
+    EXPECT_TRUE(w.posted.empty());
 }
 
 TEST(Nocti, AnAllowedPersonHasTenAnHour)
