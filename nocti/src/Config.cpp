@@ -19,9 +19,9 @@ namespace Nocti {
 namespace {
 
 const std::set<std::string> KnownKeys = {
-    "NOCTI_TOKEN",          "NOCTI_OWNER",       "NOCTI_TRUSTED",        "NOCTI_CHANNELS", "NOCTI_DIRECT",
-    "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",    "NOCTI_NAME",
-    "NOCTI_COMMAND",        "NOCTI_PERSONA",     "NOCTI_ROLES"};
+    "NOCTI_TOKEN",          "NOCTI_OWNER",       "NOCTI_TRUSTED",        "NOCTI_CHANNELS",      "NOCTI_DIRECT",
+    "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",         "NOCTI_NAME",
+    "NOCTI_COMMAND",        "NOCTI_PERSONA",     "NOCTI_ROLES",          "NOCTI_AGENT_CHANNELS"};
 
 [[noreturn]] void fail(const std::string& what)
 {
@@ -171,6 +171,7 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
     config.trusted.erase(config.owner);
     config.channels = ids("NOCTI_CHANNELS", get("NOCTI_CHANNELS"));
     config.roles = ids("NOCTI_ROLES", get("NOCTI_ROLES"));
+    config.agentChannels = ids("NOCTI_AGENT_CHANNELS", get("NOCTI_AGENT_CHANNELS"));
     if (const auto direct = get("NOCTI_DIRECT"); !direct.empty()) {
         if (direct != "0" && direct != "1")
             fail(std::format("NOCTI_DIRECT: \"{}\" is not 0 or 1", direct));

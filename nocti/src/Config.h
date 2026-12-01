@@ -29,8 +29,8 @@ struct Config
     Snowflake owner = 0; ///< NOCTI_OWNER: who approves each draft and lets a stranger through
     std::set<Snowflake> trusted; ///< NOCTI_TRUSTED: who starts trusted, until /nocti untrust
     std::set<Snowflake> channels; ///< NOCTI_CHANNELS: where it reads and posts; empty: every channel it sees
-    std::set<Snowflake>
-        roles; ///< NOCTI_ROLES: roles whose mention is a mention of the bot (its own managed role is too)
+    std::set<Snowflake> roles; ///< NOCTI_ROLES: whose mention is the bot's; its managed role's is too
+    std::set<Snowflake> agentChannels; ///< NOCTI_AGENT_CHANNELS: where agents talk to it; it reads and posts there
     bool direct = true; ///< NOCTI_DIRECT: 0 makes every post a draft
     int directMinutes = 30; ///< NOCTI_DIRECT_MINUTES: the interval of the posts that take one, 10 to 120
     int greetHours = 24; ///< NOCTI_GREET_HOURS: before a stranger is greeted again, 1 to 720

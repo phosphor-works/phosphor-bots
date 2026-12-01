@@ -131,6 +131,8 @@ private:
     }
     std::optional<Channel> channelInfo(Snowflake id);
     bool mayUse(Snowflake channel);
+    /// A channel of NOCTI_AGENT_CHANNELS, or a thread of one.
+    bool agentChannel(Snowflake channel);
     Snowflake ownerDm();
     DiscordResult rest(const std::string& method, const std::string& path, const nlohmann::json& body = nullptr,
                        const std::vector<Upload>& files = {});
