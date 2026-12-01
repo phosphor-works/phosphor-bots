@@ -139,6 +139,41 @@ TEST(NoctiConfig, TheFoldersAndThePersonaAreTheBots)
     std::filesystem::remove_all(dir);
 }
 
+TEST(NoctiConfig, TheCardIsReadAndChecked)
+{
+    const auto dir = std::filesystem::temp_directory_path() / ("nocti-card-" + std::to_string(::getpid()));
+    std::filesystem::create_directories(dir);
+    const auto env = dir / "phee.env";
+    const auto write = [&](const std::string& card) {
+        std::ofstream(dir / "card.md") << card;
+    };
+    std::ofstream(env) << "NOCTI_TOKEN=t\nNOCTI_OWNER=42\nNOCTI_CARD=card.md\n";
+    ::chmod(env.c_str(), 0600);
+    write("# Phee\n\nPhee, a bot.\n");
+    EXPECT_EQ(loadConfig(env.string(), "phee").card, "# Phee\n\nPhee, a bot.\n")
+        << "a relative path is in the env file's folder";
+    write("# Phee\n\nIt runs on 10.17.0.7:8090.\n");
+    EXPECT_NE(failure([&] {
+                  loadConfig(env.string(), "phee");
+              })
+                  .find("NOCTI_CARD: " + (dir / "card.md").string()
+                        + ": its introduction hits the outbound rule "
+                          "private-address"),
+              std::string::npos);
+    write("# Phee\n");
+    EXPECT_NE(failure([&] {
+                  loadConfig(env.string(), "phee");
+              }).find("no text"),
+              std::string::npos);
+    std::filesystem::remove(dir / "card.md");
+    EXPECT_NE(failure([&] {
+                  loadConfig(env.string(), "phee");
+              }).find("NOCTI_CARD"),
+              std::string::npos);
+    EXPECT_TRUE(parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}}).card.empty()) << "none by default";
+    std::filesystem::remove_all(dir);
+}
+
 TEST(NoctiConfig, Roles)
 {
     const Config config = parseConfig({{"NOCTI_TOKEN", "t"}, {"NOCTI_OWNER", "42"}, {"NOCTI_ROLES", "500,501"}});

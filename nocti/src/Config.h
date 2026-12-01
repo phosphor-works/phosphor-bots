@@ -25,6 +25,8 @@ struct Config
     std::string command = "nocti"; ///< NOCTI_COMMAND: its slash command
     std::string personaPath; ///< NOCTI_PERSONA: its persona file, as the env file gives it
     Persona persona; ///< of personaPath; Nocti's when none
+    std::string cardPath; ///< NOCTI_CARD: a local copy of its agent card (Markdown), as the env file gives it
+    std::string card; ///< of cardPath: what introduce answers from; empty when none
     std::string token; ///< NOCTI_TOKEN: the Discord bot's token
     Snowflake owner = 0; ///< NOCTI_OWNER: who approves each draft and lets a stranger through
     std::set<Snowflake> trusted; ///< NOCTI_TRUSTED: who starts trusted, until /nocti untrust
@@ -57,7 +59,8 @@ bool validBot(const std::string& bot);
 Config parseConfig(const std::map<std::string, std::string>& values, const std::string& bot = DefaultBot);
 
 /// Reads @p path, refusing a file other users may read; reads the persona
-/// file (a relative path is in the env file's folder), and fills the folders
+/// file and the card (a relative path is in the env file's folder; a card
+/// whose introduction hits the outbound rules stops it), and fills the folders
 /// from XDG_STATE_HOME, XDG_CACHE_HOME and HOME.
 Config loadConfig(const std::string& path, const std::string& bot = DefaultBot);
 

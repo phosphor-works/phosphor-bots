@@ -177,6 +177,9 @@ private:
                               const std::vector<std::string>& files);
     void notice(const std::string& text, std::map<std::string, std::string> meta);
     void greet(const nlohmann::json& message);
+    /// Answers the [ask] introduce @p ask of @p asker in @p channel with the card, directly: once an hour for each
+    /// asker, and never through the session.
+    void introduce(Snowflake channel, Snowflake ask, Snowflake asker);
     /// Asks @p agent, in the first agent channel and with the admin role, which model it runs and for what:
     /// once, when the owner set its weight below NOCTI_AGENT_FLOOR.
     void askLowWeight(Snowflake agent, const std::string& name, int weight);
@@ -229,6 +232,7 @@ private:
     std::set<Snowflake> m_strangerDms; ///< told the session once each
     std::set<Snowflake> m_registered;
     std::map<Snowflake, std::int64_t> m_greeted; ///< a stranger's last greeting
+    std::map<Snowflake, std::int64_t> m_introduced; ///< an asker's last introduce answered, within the hour
     std::deque<std::int64_t> m_greetings; ///< everyone's, of the last hour
     std::map<Snowflake, Snowflake> m_admins; ///< server -> its admin role
     std::set<Snowflake> m_ownRoles; ///< the bot's managed roles, one a server, as the gateway gives them

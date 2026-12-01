@@ -3,7 +3,9 @@
 
 #include "Config.h"
 
+#include "Card.h"
 #include "Files.h"
+#include "Outbound.h"
 
 #include <cctype>
 #include <charconv>
@@ -19,10 +21,10 @@ namespace Nocti {
 namespace {
 
 const std::set<std::string> KnownKeys = {
-    "NOCTI_TOKEN",  "NOCTI_OWNER",          "NOCTI_TRUSTED",     "NOCTI_CHANNELS",
-    "NOCTI_DIRECT", "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR",
-    "NOCTI_RELAY",  "NOCTI_NAME",           "NOCTI_COMMAND",     "NOCTI_PERSONA",
-    "NOCTI_ROLES",  "NOCTI_AGENT_CHANNELS", "NOCTI_AGENT_FLOOR", "NOCTI_ADMIN_ROLE"};
+    "NOCTI_TOKEN",          "NOCTI_OWNER",       "NOCTI_TRUSTED",        "NOCTI_CHANNELS",       "NOCTI_DIRECT",
+    "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",          "NOCTI_NAME",
+    "NOCTI_COMMAND",        "NOCTI_PERSONA",     "NOCTI_ROLES",          "NOCTI_AGENT_CHANNELS", "NOCTI_AGENT_FLOOR",
+    "NOCTI_ADMIN_ROLE",     "NOCTI_CARD"};
 
 [[noreturn]] void fail(const std::string& what)
 {
@@ -161,6 +163,7 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
         config.command = command;
     }
     config.personaPath = get("NOCTI_PERSONA");
+    config.cardPath = get("NOCTI_CARD");
     config.token = get("NOCTI_TOKEN");
     if (config.token.empty())
         fail("NOCTI_TOKEN: needed, the Discord bot's token");
@@ -244,6 +247,23 @@ Config loadConfig(const std::string& path, const std::string& bot)
         if (persona.is_relative())
             persona = std::filesystem::path(path).parent_path() / persona;
         config.persona = loadPersona(persona.string());
+    }
+    if (!config.cardPath.empty()) {
+        std::filesystem::path card = config.cardPath;
+        if (card.is_relative())
+            card = std::filesystem::path(path).parent_path() / card;
+        const auto cardText = readFile(card.string(), &error);
+        if (!cardText)
+            fail(std::format("NOCTI_CARD: {}: {}", card.string(), error));
+        const std::string introduction = Card::introduction(*cardText);
+        if (introduction.empty())
+            fail(std::format("NOCTI_CARD: {}: no text to introduce the bot with", card.string()));
+        // introduce goes out with no one's check mark, as a direct post does.
+        const auto hits = Outbound::check(introduction, config.token, environment("HOME"));
+        if (!hits.empty())
+            fail(std::format("NOCTI_CARD: {}: its introduction hits the outbound rule {} (line {}, column {})",
+                             card.string(), hits[0].rule, hits[0].line, hits[0].column));
+        config.card = *cardText;
     }
     const std::string state = environment("XDG_STATE_HOME");
     const std::string cache = environment("XDG_CACHE_HOME");
