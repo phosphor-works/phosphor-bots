@@ -6,6 +6,8 @@
 #include "Files.h"
 #include "Log.h"
 
+#include <utility>
+
 namespace Bots {
 
 std::optional<nlohmann::json> loadJsonState(const std::string& path, int format)
@@ -22,7 +24,8 @@ std::optional<nlohmann::json> loadJsonState(const std::string& path, int format)
         Log::info("state", "{}: not a state this version reads; starting with nothing kept", path);
         return std::nullopt;
     }
-    return json;
+    // in_place: a json would also convert itself to an optional, and some versions say it is ambiguous.
+    return std::optional<nlohmann::json>(std::in_place, std::move(json));
 }
 
 bool saveJsonState(const std::string& path, const nlohmann::json& state)
