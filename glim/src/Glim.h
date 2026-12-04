@@ -20,6 +20,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,8 @@ private:
               const std::string& description, int color);
     bool addTag(Snowflake thread, const std::string& tag);
     std::string withoutMention(std::string_view content) const;
+    /// How a message names Glim: its user, or a role Discord made for it.
+    std::vector<std::string> mentionsOfGlim() const;
     void save();
     /// The comment of what is new in a filed post since its last update;
     /// what happened, for the log or the page. @p requester 0: staff on the
@@ -92,6 +95,7 @@ private:
     GitHub m_github;
     State m_state;
     Snowflake m_user = 0;
+    std::set<Snowflake> m_roles; ///< the roles Discord made for Glim, from GUILD_CREATE
     std::string m_avatar;
     std::map<std::string, std::string> m_knownRepos; ///< lowercase -> GitHub's spelling
     std::chrono::steady_clock::time_point m_reposFetched{};

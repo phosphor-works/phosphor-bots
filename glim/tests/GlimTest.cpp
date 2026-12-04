@@ -202,6 +202,25 @@ TEST(Glim, TheAuthorFilesThePostInItsTagsRepository)
     EXPECT_EQ(w.bot->state().posts.at(Post).number, 145);
 }
 
+TEST(Glim, AMentionOfGlimsRoleIsAMention)
+{
+    World w;
+    constexpr Snowflake GlimRole = 555;
+    constexpr Snowflake OtherBotsRole = 556;
+    w.bot->handle({"GUILD_CREATE",
+                   {{"id", "1"},
+                    {"roles",
+                     Json::array({{{"id", std::to_string(GlimRole)}, {"tags", {{"bot_id", std::to_string(Me)}}}},
+                                  {{"id", std::to_string(OtherBotsRole)}, {"tags", {{"bot_id", "998"}}}},
+                                  {{"id", std::to_string(StaffRole)}}})}}});
+    w.say(Owner, "<@&556>");
+    EXPECT_TRUE(w.sent.empty()) << "another bot's role is no mention of Glim";
+    w.say(Owner, "<@&555> afterglow");
+    ASSERT_EQ(w.issues.size(), 1u);
+    EXPECT_EQ(w.issues[0].first, "Afterglow") << "the words after the role mention name the repository";
+    EXPECT_EQ(w.issues[0].second["body"].get<std::string>().find("<@&555>"), std::string::npos);
+}
+
 TEST(Glim, AnotherMemberMayNot)
 {
     World w;

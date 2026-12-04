@@ -201,15 +201,32 @@ void Bot::handle(const GatewayEvent& event)
         Log::info("glim", "up as {} for {}; files posts of {} forums; {} posts followed",
                   user.is_object() ? user.value("username", "?") : "?", m_config.org, m_config.forums.size(),
                   m_state.posts.size());
+    } else if (event.type == "GUILD_CREATE") {
+        // Discord's @Glim also offers the bot's own role: a mention of it names Glim too.
+        if (event.data.contains("roles") && event.data["roles"].is_array()) {
+            for (const auto& role : event.data["roles"]) {
+                if (m_user && role.is_object() && role.contains("tags") && role["tags"].is_object()
+                    && idOf(role["tags"], "bot_id") == m_user)
+                    m_roles.insert(idOf(role, "id"));
+            }
+        }
     } else if (event.type == "MESSAGE_CREATE") {
         mentioned(event.data);
     }
 }
 
+std::vector<std::string> Bot::mentionsOfGlim() const
+{
+    std::vector<std::string> out{std::format("<@{}>", m_user), std::format("<@!{}>", m_user)};
+    for (const Snowflake role : m_roles)
+        out.push_back(std::format("<@&{}>", role));
+    return out;
+}
+
 std::string Bot::withoutMention(std::string_view content) const
 {
     std::string out(content);
-    for (const std::string& mention : {std::format("<@{}>", m_user), std::format("<@!{}>", m_user)}) {
+    for (const std::string& mention : mentionsOfGlim()) {
         for (auto at = out.find(mention); at != std::string::npos; at = out.find(mention))
             out.erase(at, mention.size());
     }
@@ -224,8 +241,10 @@ void Bot::mentioned(const Json& message)
         return;
     // Only a written mention: a reply to Glim mentions it too, and is no request.
     const std::string content = message.value("content", "");
-    if (content.find(std::format("<@{}>", m_user)) == std::string::npos
-        && content.find(std::format("<@!{}>", m_user)) == std::string::npos)
+    const auto mentions = mentionsOfGlim();
+    if (std::ranges::none_of(mentions, [&](const std::string& mention) {
+            return content.find(mention) != std::string::npos;
+        }))
         return;
 
     const Snowflake channel = idOf(message, "channel_id");

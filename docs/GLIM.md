@@ -23,6 +23,8 @@ not a request. When Glim files or updates the issue, it tells the post, with a l
 
 If a post has no project tag, or more than one, Glim files it only when the mention names the repository.
 
+`@Glim` can be the Glim user or the Glim role that Discord made for the bot. Both work.
+
 ## What goes to GitHub
 
 A GitHub issue is public. Glim writes these items:
