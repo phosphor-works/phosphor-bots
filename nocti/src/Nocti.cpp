@@ -36,6 +36,8 @@ constexpr std::size_t KeptRecent = 500;
 constexpr long long MaxAttachment = 64LL << 20;
 constexpr auto DraftRecheck = std::chrono::seconds(15);
 constexpr auto TickEvery = std::chrono::seconds(5);
+/// How often a waiting session tries the lock again.
+constexpr auto LockRetryEvery = std::chrono::seconds(2);
 constexpr int Silent = 1 << 12; // Discord's SUPPRESS_NOTIFICATIONS: a message that wakes no one
 constexpr int SuppressEmbeds = 1 << 2; // Discord's SUPPRESS_EMBEDS: a link with no preview
 constexpr std::int64_t IntroduceEvery = 3600; // seconds before an asker's introduce is answered again
@@ -319,12 +321,22 @@ Bot::Bot(Config config, HttpTransport transport, McpServer& mcp, People::Now now
         std::error_code error;
         std::filesystem::create_directories(m_config.stateDir, error);
         std::filesystem::permissions(m_config.stateDir, std::filesystem::perms::owner_all, error);
-        // One session drives the bot: a second one's tools say so.
-        m_lockFd =
-            ::open((m_config.stateDir + "/" + m_config.bot + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-        if (m_lockFd < 0 || ::flock(m_lockFd, LOCK_EX | LOCK_NB) != 0) {
+        // One session drives the bot: a second one's tools say so. A session
+        // that does not load the bot as a channel never takes it: Discord's
+        // events would be dropped, and a session that loads it could not get it.
+        if (!m_config.channel) {
             m_passive = true;
-            Log::info(m_config.bot, "another Claude Code session holds {}; this one has no gateway", m_config.name);
+            Log::info(m_config.bot, "this session does not load {} as a channel (server:{}); it leaves the bot alone",
+                      m_config.name, m_config.bot);
+        } else {
+            m_lockFd =
+                ::open((m_config.stateDir + "/" + m_config.bot + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+            if (m_lockFd < 0 || ::flock(m_lockFd, LOCK_EX | LOCK_NB) != 0) {
+                m_passive = true;
+                m_waitsForLock = m_lockFd >= 0;
+                Log::info(m_config.bot, "another Claude Code session holds {}; this one takes it when that one ends",
+                          m_config.name);
+            }
         }
         loadExtras();
     }
@@ -338,10 +350,58 @@ Bot::~Bot()
         ::close(m_lockFd);
 }
 
+std::string Bot::passiveReason() const
+{
+    if (!m_config.channel)
+        return std::format(
+            "This session does not load {0} as a channel, so {0} stays with a session that does: start "
+            "one with `claude --dangerously-load-development-channels server:{1}`.",
+            m_config.name, m_config.bot);
+    return std::format(
+        "Another Claude Code session holds {0}; only one session drives it at a time. This one takes "
+        "{0} when that one ends.",
+        m_config.name);
+}
+
+bool Bot::takeOver()
+{
+    const std::lock_guard lock(m_mutex);
+    if (!m_passive)
+        return true;
+    if (!m_waitsForLock || ::flock(m_lockFd, LOCK_EX | LOCK_NB) != 0)
+        return false;
+    m_waitsForLock = false;
+    m_passive = false;
+    loadExtras(); // what the session before saved
+    Log::info(m_config.bot, "the session that held {} ended; this one takes it", m_config.name);
+    return true;
+}
+
 void Bot::start()
 {
-    if (m_passive || m_gateway)
+    const std::lock_guard guard(m_mutex);
+    if (m_gateway || m_stopTicker)
         return;
+    if (m_passive) {
+        if (m_waitsForLock && !m_lockWaiter.joinable()) {
+            m_lockWaiter = std::thread([this] {
+                std::unique_lock waitLock(m_mutex);
+                while (!m_stopTicker) {
+                    if (takeOver()) {
+                        m_mcp.channel(
+                            std::format("The session that held {} ended: this one drives it now.", m_config.name),
+                            {{"kind", "notice"}});
+                        start();
+                        return;
+                    }
+                    m_changed.wait_for(waitLock, LockRetryEvery, [this] {
+                        return m_stopTicker;
+                    });
+                }
+            });
+        }
+        return;
+    }
     m_gateway = std::make_unique<Gateway>(
         m_config.token, m_config.bot, userAgent(),
         [this](GatewayEvent event) {
@@ -357,7 +417,6 @@ void Bot::start()
     m_gateway->start();
     writeLine(true);
     if (!m_ticker.joinable()) {
-        m_stopTicker = false;
         m_ticker = std::thread([this] {
             std::unique_lock lock(m_mutex);
             while (!m_stopTicker) {
@@ -383,6 +442,8 @@ void Bot::stop()
         m_stopTicker = true;
     }
     m_changed.notify_all();
+    if (m_lockWaiter.joinable())
+        m_lockWaiter.join();
     if (m_ticker.joinable())
         m_ticker.join();
     if (!m_passive && !m_config.stateDir.empty()) {
@@ -1492,8 +1553,7 @@ void Bot::registerTools()
     const auto wrap = [this](auto method) {
         return [this, method](const Json& arguments) -> Json {
             if (m_passive)
-                throw ToolError(std::format(
-                    "Another Claude Code session holds {}; only one session drives it at a time.", m_config.name));
+                throw ToolError(passiveReason());
             return (this->*method)(arguments);
         };
     };
@@ -1575,7 +1635,7 @@ void Bot::registerTools()
                     {"required", {"channel", "message", "emoji"}}},
                    [this](const Json& arguments) -> Json {
                        if (m_passive)
-                           throw ToolError(std::format("Another Claude Code session holds {}.", m_config.name));
+                           throw ToolError(passiveReason());
                        return react(arguments, true);
                    }});
     m_mcp.addTool({"discord_unreact",
@@ -1585,7 +1645,7 @@ void Bot::registerTools()
                     {"required", {"channel", "message", "emoji"}}},
                    [this](const Json& arguments) -> Json {
                        if (m_passive)
-                           throw ToolError(std::format("Another Claude Code session holds {}.", m_config.name));
+                           throw ToolError(passiveReason());
                        return react(arguments, false);
                    }});
     m_mcp.addTool({"discord_quick",

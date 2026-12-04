@@ -289,7 +289,15 @@ queued and held post with its text, and how each one of the last day left), and
 `nocti.lock`. `people.json` also holds each ice: its end and its strikes of the last 7 days. Drafts, and the last 500 messages that reached the session, are kept in memory only. It
 logs to stderr what ran or failed, never what was said.
 
-One session drives Nocti at a time: the first to start takes the lock, and the tools of another one say so.
+One session drives Nocti at a time: the first to start takes the lock, and the tools of another one say so. The other
+session waits: when the session that holds the lock ends, the other one takes the lock in 2 seconds, connects, and gets
+a `notice`.
+
+Only a session that loads Nocti as a channel takes the lock (`server:nocti` after `--channels` or
+`--dangerously-load-development-channels`). Claude Code does not tell an MCP server this, so Nocti reads the command
+line of its parent process on Linux. In a session without the flag, Discord's events are dropped. Such a session also
+leaves the lock free for a session that has the flag, and its tools tell how to start one. If the parent process is not
+`claude`, or its command line cannot be read, Nocti takes the lock as before.
 
 ## Install
 
@@ -363,8 +371,8 @@ portal shows no default install settings to save.
 
        claude --dangerously-load-development-channels server:nocti
 
-   Claude Code shows a warning that names the channel: answer **I am using this for local development**. Without the
-   flag, the tools still work and the events are dropped.
+   Claude Code shows a warning that names the channel: answer **I am using this for local development**. A session
+   without the flag does not take the bot: its tools say so.
 
 Nocti serves Claude Code alone: another client's `initialize` is refused.
 
