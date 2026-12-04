@@ -5,6 +5,7 @@
 
 #include "Common.h"
 #include "Files.h"
+#include "Settings.h"
 
 #include <cctype>
 #include <format>
@@ -19,13 +20,6 @@ namespace {
 
 const std::set<std::string> Sections = {"voice",  "greeting", "help",      "harness",  "owner-call",
                                         "secret", "abuse",    "injection", "reactions"};
-
-std::string trim(std::string text)
-{
-    text.erase(0, text.find_first_not_of(" \t\r\n"));
-    text.erase(text.find_last_not_of(" \t\r\n") + 1);
-    return text;
-}
 
 /// A server emoji's name, as Discord takes it: 2 to 32 letters, digits and underscores.
 bool emojiName(const std::string& name)

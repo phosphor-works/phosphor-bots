@@ -197,6 +197,14 @@ The service runs `/usr/local/libexec/glim` as the user `glim` under daemon(8). I
 `glim`. Its state is in `/var/db/glim/state.json`. For each filed post, the state holds the issue, the last filed
 message and the Discord ids of the authors. These ids leave the server only as "Member N".
 
+| Variable | Default | Value |
+| --- | --- | --- |
+| `glim_enable` | `NO` | `YES` starts the service at boot. |
+| `glim_env_file` | `/usr/local/etc/glim.env` | The settings file |
+| `glim_state` | `/var/db/glim/state.json` | The state file, exported as `GLIM_STATE` |
+| `glim_key` | `/usr/local/etc/glim/app.pem` | The app's key: the service does not start without it |
+| `glim_files` | `/var/db/glim-files` | The folder that the service makes for `GLIM_FILES_DIR` |
+
 ## Security
 
 - The bot listens on no port. Debuggers of its own user cannot read its memory.

@@ -1,0 +1,18 @@
+# The user the service runs as, and an env file to fill in, made once.
+r=${PKG_ROOTDIR:-}
+pw -R "${r:-/}" groupshow @BOT@ > /dev/null 2>&1 || pw -R "${r:-/}" groupadd @BOT@
+pw -R "${r:-/}" usershow @BOT@ > /dev/null 2>&1 ||
+	pw -R "${r:-/}" useradd @BOT@ -g @BOT@ -c "@TITLE@ Discord bot" -d /nonexistent -s /usr/sbin/nologin
+key="@KEY@"
+then="then: sysrc @BOT@_enable=YES; service @BOT@ start"
+if [ -n "$key" ]; then
+	# Its key goes in this folder, readable by @BOT@ alone. The group by number:
+	# install(1) looks a name up on the host, and with -r the group is the jail's.
+	gid=$(pw -R "${r:-/}" groupshow @BOT@ | cut -d: -f3)
+	install -d -o 0 -g "$gid" -m 750 "$r$(dirname "$key")"
+	then="put its key in $key (@BOT@, 400), $then"
+fi
+if [ ! -e "$r${PKG_PREFIX}/etc/@BOT@.env" ]; then
+	install -m 600 "$r${PKG_PREFIX}/etc/@BOT@.env.sample" "$r${PKG_PREFIX}/etc/@BOT@.env"
+	echo "@BOT@: fill in ${PKG_PREFIX}/etc/@BOT@.env, $then"
+fi

@@ -4,6 +4,7 @@
 #include "Away.h"
 
 #include "Files.h"
+#include "Time.h"
 
 #include <algorithm>
 #include <array>
@@ -19,12 +20,6 @@ using Json = nlohmann::json;
 namespace {
 
 constexpr std::array<std::string_view, 3> Names = {"home", "work", "asleep"};
-
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
 
 Json toJson(const Waiting& waiting)
 {
@@ -108,7 +103,7 @@ std::optional<std::int64_t> parseSpan(std::string_view text)
 
 Away::Away(std::string path, Now now)
     : m_path(std::move(path))
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
 {
     load();
 }

@@ -16,6 +16,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(CTest)
 include(GNUInstallDirs)
 include(cmake/BotsDependencies.cmake)
+include(cmake/BotsVersion.cmake)
 
 find_package(CURL 7.86 REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)

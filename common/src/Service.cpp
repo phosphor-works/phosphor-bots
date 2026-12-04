@@ -3,11 +3,15 @@
 
 #include "Service.h"
 
+#include "Http.h"
 #include "Log.h"
 
 #include <atomic>
+#include <cerrno>
 #include <csignal>
+#include <cstdio>
 #include <cstring>
+#include <exception>
 #include <thread>
 
 #include <pthread.h>
@@ -57,6 +61,28 @@ int runUntilSignalled(const char* name, const std::function<int()>& run, const s
     pthread_kill(waiter.native_handle(), SIGTERM);
     waiter.join();
     return status;
+}
+
+int serviceMain(int argc, char** argv, const char* bot, const char* version,
+                const std::function<ServiceBot(const Settings&)>& start)
+{
+    if (argc > 1 && std::strcmp(argv[1], "--version") == 0) {
+        std::printf("%s %s\n", bot, version);
+        return 0;
+    }
+    if (!hideFromDebuggers()) {
+        Log::info(bot, "could not keep debuggers out: {}", std::strerror(errno));
+        return 1;
+    }
+    initHttp();
+    ServiceBot service;
+    try {
+        service = start(processEnvironment());
+    } catch (const std::exception& error) {
+        Log::info(bot, "{}", error.what());
+        return 2;
+    }
+    return runUntilSignalled(bot, service.run, service.stop);
 }
 
 } // namespace Bots

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Settings.h"
 
 #include <chrono>
 #include <map>
@@ -48,7 +49,6 @@ struct Config
 };
 
 /// Reads @p env. Throws std::runtime_error naming the key and the mistake.
-Config parseConfig(const std::map<std::string, std::string>& env);
-std::map<std::string, std::string> processEnvironment();
+Config parseConfig(const Settings& env);
 
 } // namespace Glim

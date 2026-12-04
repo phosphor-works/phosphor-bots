@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Card.h"
+#include "Common.h"
+#include "Settings.h"
 
 #include <cctype>
 #include <vector>
@@ -9,15 +11,6 @@
 namespace Nocti::Card {
 
 namespace {
-
-std::string_view trim(std::string_view text)
-{
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
-        text.remove_prefix(1);
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-        text.remove_suffix(1);
-    return text;
-}
 
 /// A list item's first line: "- ", "* ", "+ " or "1. ".
 bool startsItem(std::string_view line)
@@ -61,7 +54,7 @@ std::string introduction(std::string_view card, std::size_t limit)
         const auto end = card.find('\n', at);
         const std::string_view raw = card.substr(at, end == std::string_view::npos ? std::string_view::npos : end - at);
         at = end == std::string_view::npos ? card.size() + 1 : end + 1;
-        const std::string_view line = trim(raw);
+        const std::string_view line = trimView(raw);
         if (line.starts_with("```")) {
             fenced = !fenced;
             open = false;
@@ -99,21 +92,19 @@ std::string introduction(std::string_view card, std::size_t limit)
 
 bool asksIntroduce(std::string_view text)
 {
-    std::string_view rest = trim(text);
+    std::string_view rest = trimView(text);
     // The mentions that address it: <@id>, <@!id>, <@&id>.
     while (rest.starts_with("<@")) {
         const auto close = rest.find('>');
         if (close == std::string_view::npos)
             return false;
-        rest = trim(rest.substr(close + 1));
+        rest = trimView(rest.substr(close + 1));
     }
-    const std::string_view first = trim(rest.substr(0, rest.find('\n')));
-    std::string lower;
-    for (const char c : first)
-        lower += char(std::tolower(static_cast<unsigned char>(c)));
-    if (!lower.starts_with("[ask]"))
+    const std::string_view first = trimView(rest.substr(0, rest.find('\n')));
+    const std::string lowered = lower(first);
+    if (!lowered.starts_with("[ask]"))
         return false;
-    return trim(std::string_view(lower).substr(5)) == "introduce";
+    return trimView(std::string_view(lowered).substr(5)) == "introduce";
 }
 
 } // namespace Nocti::Card

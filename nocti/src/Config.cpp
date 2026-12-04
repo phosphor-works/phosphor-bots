@@ -8,7 +8,6 @@
 #include "Outbound.h"
 
 #include <cctype>
-#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -20,42 +19,15 @@ namespace Nocti {
 
 namespace {
 
-const std::set<std::string> KnownKeys = {
-    "NOCTI_TOKEN",          "NOCTI_OWNER",       "NOCTI_TRUSTED",        "NOCTI_CHANNELS",       "NOCTI_DIRECT",
-    "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR", "NOCTI_RELAY",          "NOCTI_NAME",
-    "NOCTI_COMMAND",        "NOCTI_PERSONA",     "NOCTI_ROLES",          "NOCTI_AGENT_CHANNELS", "NOCTI_AGENT_FLOOR",
-    "NOCTI_ADMIN_ROLE",     "NOCTI_CARD"};
+const Bots::KnownKeys KnownKeys = {"NOCTI_TOKEN",  "NOCTI_OWNER",          "NOCTI_TRUSTED",     "NOCTI_CHANNELS",
+                                   "NOCTI_DIRECT", "NOCTI_DIRECT_MINUTES", "NOCTI_GREET_HOURS", "NOCTI_GREET_PER_HOUR",
+                                   "NOCTI_RELAY",  "NOCTI_NAME",           "NOCTI_COMMAND",     "NOCTI_PERSONA",
+                                   "NOCTI_ROLES",  "NOCTI_AGENT_CHANNELS", "NOCTI_AGENT_FLOOR", "NOCTI_ADMIN_ROLE",
+                                   "NOCTI_CARD"};
 
 [[noreturn]] void fail(const std::string& what)
 {
     throw std::runtime_error(what);
-}
-
-std::string trim(std::string text)
-{
-    text.erase(0, text.find_first_not_of(" \t\r"));
-    text.erase(text.find_last_not_of(" \t\r") + 1);
-    return text;
-}
-
-std::set<Snowflake> ids(const std::string& key, const std::string& value)
-{
-    std::set<Snowflake> out;
-    std::size_t at = 0;
-    while (at <= value.size()) {
-        const auto comma = value.find(',', at);
-        const std::string word = trim(value.substr(at, comma == std::string::npos ? std::string::npos : comma - at));
-        if (!word.empty()) {
-            const auto id = parseSnowflake(word);
-            if (!id)
-                fail(std::format("{}: \"{}\" is not an id (Developer Mode, right click, Copy ID)", key, word));
-            out.insert(*id);
-        }
-        if (comma == std::string::npos)
-            break;
-        at = comma + 1;
-    }
-    return out;
 }
 
 std::string environment(const char* name)
@@ -137,13 +109,9 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
 {
     if (!validBot(bot))
         fail(std::format("--bot: \"{}\" is not 1 to 32 lowercase letters, digits and dashes", bot));
-    for (const auto& [key, value] : values) {
-        if (!KnownKeys.contains(key))
-            fail(std::format("{}: no such setting", key));
-    }
+    refuseUnknownKeys(values, "", KnownKeys);
     const auto get = [&](const char* key) {
-        const auto it = values.find(key);
-        return it == values.end() ? std::string() : it->second;
+        return setting(values, key);
     };
     Config config;
     config.bot = bot;
@@ -152,70 +120,48 @@ Config parseConfig(const std::map<std::string, std::string>& values, const std::
     config.command = bot;
     if (const auto name = get("NOCTI_NAME"); !name.empty()) {
         if (!validName(name))
-            fail(std::format("NOCTI_NAME: \"{}\" is not 1 to 32 bytes with no control letter nor any of @#:`<>{{}}*_~|",
-                             name));
+            settingError(
+                "NOCTI_NAME",
+                std::format("\"{}\" is not 1 to 32 bytes with no control letter nor any of @#:`<>{{}}*_~|", name));
         config.name = name;
     }
     if (const auto command = get("NOCTI_COMMAND"); !command.empty()) {
         if (!validCommand(command))
-            fail(std::format("NOCTI_COMMAND: \"{}\" is not 1 to 32 lowercase letters, digits, dashes and underscores",
-                             command));
+            settingError(
+                "NOCTI_COMMAND",
+                std::format("\"{}\" is not 1 to 32 lowercase letters, digits, dashes and underscores", command));
         config.command = command;
     }
     config.personaPath = get("NOCTI_PERSONA");
     config.cardPath = get("NOCTI_CARD");
     config.token = get("NOCTI_TOKEN");
     if (config.token.empty())
-        fail("NOCTI_TOKEN: needed, the Discord bot's token");
+        settingError("NOCTI_TOKEN", "needed, the Discord bot's token");
     const auto owner = parseSnowflake(get("NOCTI_OWNER"));
     if (!owner)
-        fail("NOCTI_OWNER: needed, the owner's Discord user id");
+        settingError("NOCTI_OWNER", "needed, the owner's Discord user id");
     config.owner = *owner;
-    config.trusted = ids("NOCTI_TRUSTED", get("NOCTI_TRUSTED"));
+    config.trusted = settingIds("NOCTI_TRUSTED", get("NOCTI_TRUSTED"));
     config.trusted.erase(config.owner);
-    config.channels = ids("NOCTI_CHANNELS", get("NOCTI_CHANNELS"));
-    config.roles = ids("NOCTI_ROLES", get("NOCTI_ROLES"));
-    config.agentChannels = ids("NOCTI_AGENT_CHANNELS", get("NOCTI_AGENT_CHANNELS"));
-    if (const auto list = get("NOCTI_AGENT_CHANNELS"); !config.agentChannels.empty()) {
-        const auto first = trim(list.substr(0, list.find(',')));
-        config.firstAgentChannel = parseSnowflake(first).value_or(*config.agentChannels.begin());
-    }
-    if (const auto role = get("NOCTI_ADMIN_ROLE"); !role.empty()) {
-        const auto id = parseSnowflake(role);
-        if (!id)
-            fail(std::format("NOCTI_ADMIN_ROLE: \"{}\" is not an id (Developer Mode, right click, Copy ID)", role));
-        config.adminRole = *id;
-    }
-    if (const auto direct = get("NOCTI_DIRECT"); !direct.empty()) {
-        if (direct != "0" && direct != "1")
-            fail(std::format("NOCTI_DIRECT: \"{}\" is not 0 or 1", direct));
-        config.direct = direct == "1";
-    }
-    if (const auto minutes = get("NOCTI_DIRECT_MINUTES"); !minutes.empty()) {
-        int value = 0;
-        const auto [end, ec] = std::from_chars(minutes.data(), minutes.data() + minutes.size(), value);
-        if (ec != std::errc{} || end != minutes.data() + minutes.size() || value < 10 || value > 120)
-            fail(std::format("NOCTI_DIRECT_MINUTES: \"{}\" is not a number from 10 to 120", minutes));
-        config.directMinutes = value;
-    }
+    config.channels = settingIds("NOCTI_CHANNELS", get("NOCTI_CHANNELS"));
+    config.roles = settingIds("NOCTI_ROLES", get("NOCTI_ROLES"));
+    config.agentChannels = settingIds("NOCTI_AGENT_CHANNELS", get("NOCTI_AGENT_CHANNELS"));
+    if (!config.agentChannels.empty()) // the first as written
+        config.firstAgentChannel = *parseSnowflake(words(get("NOCTI_AGENT_CHANNELS")).front());
+    if (const auto role = get("NOCTI_ADMIN_ROLE"); !role.empty())
+        config.adminRole = settingId("NOCTI_ADMIN_ROLE", role, "role");
+    if (const auto direct = get("NOCTI_DIRECT"); !direct.empty())
+        config.direct = settingFlag("NOCTI_DIRECT", direct);
     const auto ranged = [&](const char* key, int low, int high, int& into) {
-        const auto text = get(key);
-        if (text.empty())
-            return;
-        int value = 0;
-        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (ec != std::errc{} || end != text.data() + text.size() || value < low || value > high)
-            fail(std::format("{}: \"{}\" is not a number from {} to {}", key, text, low, high));
-        into = value;
+        if (const auto text = get(key); !text.empty())
+            into = int(settingNumber(key, text, low, high));
     };
+    ranged("NOCTI_DIRECT_MINUTES", 10, 120, config.directMinutes);
     ranged("NOCTI_GREET_HOURS", 1, 720, config.greetHours);
     ranged("NOCTI_GREET_PER_HOUR", 0, 100, config.greetPerHour);
     ranged("NOCTI_AGENT_FLOOR", 0, 100, config.agentFloor);
-    if (const auto relay = get("NOCTI_RELAY"); !relay.empty()) {
-        if (relay != "0" && relay != "1")
-            fail(std::format("NOCTI_RELAY: \"{}\" is not 0 or 1", relay));
-        config.relay = relay == "1";
-    }
+    if (const auto relay = get("NOCTI_RELAY"); !relay.empty())
+        config.relay = settingFlag("NOCTI_RELAY", relay);
     return config;
 }
 

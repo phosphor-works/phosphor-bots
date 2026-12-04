@@ -29,17 +29,21 @@ program runs more bots (`--bot ID`), each with its own persona.
 
 | Folder | What it is |
 | --- | --- |
-| `common/` | `bots_common`, namespace `Bots`: HTTP through libcurl, Discord's REST API and gateway, GitHub's REST API with ETags and as a GitHub App, Cloudflare Access JWTs, a small HTTP server, logging, the brand colors (`Brand.h`) |
+| `common/` | `bots_common`, namespace `Bots`: HTTP through libcurl, Discord's REST API and gateway, GitHub's REST API with ETags and as a GitHub App, Cloudflare Access JWTs, a small HTTP server, logging, the brand colors (`Brand.h`). Also what more bots need: settings from the environment (`Settings`), the state file (`JsonFile`), the service bot's thread (`EventLoop`) and `main()` (`serviceMain()` in `Service.h`), repository names and aliases (`RepoNames`), the clock (`Time`), `idOf()` and the user agents (`Discord.h`) |
 | `wisp/` | `wisp`, namespace `Wisp`: links the issues and pull requests a message names, keeps a card for each open pull request and issue, and posts pushes to a default branch and releases |
 | `glim/` | `glim`: files a help forum post as a GitHub issue when someone mentions it, adds what is new on the next mention, says in the post when the issue closes, and serves the staff API |
 | `nocti/` | `nocti`: a Claude Code session on Discord as a bot, an MCP server on stdio. `Persona` holds a bot's voice and fixed lines, `Config` its settings and folders, and `Bot` the gateway, the tools and the drafts |
 | `dist/` | `nocti.env.sample`, `nocti-statusline.sh` and `phee.persona.md`, the example persona |
-| `dist/freebsd/` | `build.sh`, and for each bot the package description, plist, rc script, post-install script and env sample |
+| `dist/freebsd/` | `build.sh`; `bot.rc.in` and `bot.post-install.in`, which `build.sh` fills in for each bot; and for each bot its package description and env sample |
 | `docs/` | `WISP.md`, `GLIM.md` and `NOCTI.md`: behavior, settings tables, install and security |
 
 Each bot is a static `<bot>_core` library, the executable (installed to `libexec/`, Nocti's to `bin/` because Claude
 Code starts it) and a `<bot>_tests` GoogleTest binary. A new bot is one more folder of this shape, added in the root
-`CMakeLists.txt`.
+`CMakeLists.txt`, with `bots_version_header(<Namespace>)` for its `Version.h`. A new service bot also gets one `bot`
+line in `dist/freebsd/build.sh`, a `.desc` and an `.env.sample`.
+
+Code that more than one bot needs goes in `common/`. A bot keeps only what is its own: its job, its settings keys
+and their rules, and its state's form. Before writing a helper in a bot, look in `common/` for it.
 
 ## Build and test
 

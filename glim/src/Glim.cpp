@@ -5,9 +5,9 @@
 
 #include "Files.h"
 #include "Http.h"
-#include "Gateway.h"
 #include "Media.h"
 #include "Version.h"
+#include "Time.h"
 
 #include <algorithm>
 #include <cctype>
@@ -29,49 +29,6 @@ using SteadyClock = std::chrono::steady_clock;
 constexpr auto ReposRefresh = std::chrono::hours(1);
 constexpr int MaxPages = 10; ///< 1000 messages of a post at most
 
-std::string lower(std::string_view text)
-{
-    std::string out(text);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-        return char(std::tolower(c));
-    });
-    return out;
-}
-
-std::string userAgent()
-{
-    return std::format("DiscordBot ({}, {}) glim", HomePage, Version);
-}
-
-Snowflake idOf(const Json& object, const char* key)
-{
-    if (!object.is_object() || !object.contains(key) || !object[key].is_string())
-        return 0;
-    return parseSnowflake(object[key].get<std::string>()).value_or(0);
-}
-
-std::string trim(std::string_view text)
-{
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
-        text.remove_prefix(1);
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
-        text.remove_suffix(1);
-    return std::string(text);
-}
-
-/// "2026-11-18T21:00:00Z" as Unix seconds; 0 when it is not that form.
-std::int64_t isoSeconds(const std::string& text)
-{
-    std::tm tm{};
-    if (std::sscanf(text.c_str(), "%4d-%2d-%2dT%2d:%2d:%2d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour,
-                    &tm.tm_min, &tm.tm_sec)
-        != 6)
-        return 0;
-    tm.tm_year -= 1900;
-    tm.tm_mon -= 1;
-    return std::int64_t(timegm(&tm));
-}
-
 std::string firstWord(std::string_view text)
 {
     const std::string trimmed = trim(text);
@@ -87,10 +44,10 @@ constexpr std::string_view Usage =
 
 Bot::Bot(Config config, HttpTransport discordTransport, HttpTransport githubTransport, GitHub::TokenSource githubToken)
     : m_config(std::move(config))
-    , m_discord(m_config.token, userAgent(), discordTransport)
+    , m_discord(m_config.token, discordUserAgent("glim", Version), discordTransport)
     , m_fetch(discordTransport)
-    , m_github(m_config.org, std::move(githubToken), std::format("glim/{} (+{})", Version, HomePage),
-               std::move(githubTransport))
+    , m_github(m_config.org, std::move(githubToken), githubUserAgent("glim", Version), std::move(githubTransport))
+    , m_loop(m_config.token, "glim", discordUserAgent("glim", Version))
 {
     if (!m_config.statePath.empty()) {
         if (auto loaded = loadState(m_config.statePath))
@@ -102,92 +59,54 @@ Bot::Bot(Config config, HttpTransport discordTransport, HttpTransport githubTran
             return m_access->verify(token, why);
         };
     }
+    // An alias wins over a tag of the same name.
     for (const auto& map : {m_config.tagRepos, m_config.aliases}) {
-        for (const auto& [name, repo] : map)
-            m_knownRepos[lower(repo)] = repo;
+        for (const auto& [name, repo] : map) {
+            m_repoNames.add(repo);
+            m_repoNames.alias(name, repo);
+        }
     }
 }
 
 void Bot::post(GatewayEvent event)
 {
-    {
-        const std::lock_guard lock(m_mutex);
-        m_events.push_back(std::move(event));
-    }
-    m_wake.notify_one();
+    m_loop.post(std::move(event));
 }
 
 void Bot::stop()
 {
-    {
-        const std::lock_guard lock(m_mutex);
-        m_stop = true;
-    }
-    m_wake.notify_one();
+    m_loop.stop();
 }
 
 int Bot::run()
 {
-    Gateway gateway(
-        m_config.token, "glim", userAgent(),
-        [this](GatewayEvent event) {
-            post(std::move(event));
-        },
-        [this](const std::string& reason) {
-            {
-                const std::lock_guard lock(m_mutex);
-                m_fatal = reason;
-                m_stop = true;
-            }
-            m_wake.notify_one();
-        });
-    gateway.start();
-    m_running = true;
-    if (!m_config.staffListen.empty()) {
-        m_server = std::make_unique<HttpServer>([this](const ServerRequest& request) {
-            return staffRequest(request);
-        });
-        if (!m_server->start(m_config.staffListen))
-            m_server.reset();
-    }
-    publish();
     auto nextRound = SteadyClock::now() + std::chrono::seconds(30);
-    while (true) {
-        std::deque<GatewayEvent> events;
-        std::deque<std::function<void()>> jobs;
-        {
-            std::unique_lock lock(m_mutex);
-            m_wake.wait_until(lock, std::min(nextRound, SteadyClock::now() + std::chrono::seconds(1)), [this] {
-                return !m_events.empty() || !m_jobs.empty() || m_stop;
-            });
-            if (m_stop)
-                break;
-            events.swap(m_events);
-            jobs.swap(m_jobs);
-        }
-        for (const auto& event : events)
+    const int code = m_loop.run(
+        [this](const GatewayEvent& event) {
             handle(event);
-        for (auto& job : jobs)
-            job();
-        if (SteadyClock::now() >= nextRound) {
-            round();
-            nextRound = SteadyClock::now() + m_config.pollInterval;
-        }
-    }
-    if (m_server)
-        m_server->stop();
-    m_running = false;
-    // A staff request still waiting gets its answer: the bot is going.
-    for (auto& job : m_jobs)
-        job();
-    m_jobs.clear();
-    gateway.stop();
+        },
+        [this, &nextRound] {
+            if (SteadyClock::now() >= nextRound) {
+                round();
+                nextRound = SteadyClock::now() + m_config.pollInterval;
+            }
+        },
+        [this] {
+            if (!m_config.staffListen.empty()) {
+                m_server = std::make_unique<HttpServer>([this](const ServerRequest& request) {
+                    return staffRequest(request);
+                });
+                if (!m_server->start(m_config.staffListen))
+                    m_server.reset();
+            }
+            publish();
+        },
+        [this] {
+            if (m_server)
+                m_server->stop();
+        });
     save();
-    if (!m_fatal.empty()) {
-        Log::info("glim", "stopped: {}", m_fatal);
-        return 1;
-    }
-    return 0;
+    return code;
 }
 
 void Bot::handle(const GatewayEvent& event)
@@ -195,9 +114,8 @@ void Bot::handle(const GatewayEvent& event)
     if (event.type == "READY") {
         const Json& user = event.data.contains("user") ? event.data["user"] : Json();
         m_user = idOf(user, "id");
-        if (user.is_object() && user.contains("avatar") && user["avatar"].is_string())
-            m_avatar = std::format("https://cdn.discordapp.com/avatars/{}/{}.png?size=64", m_user,
-                                   user["avatar"].get<std::string>());
+        if (auto avatar = avatarUrl(user); !avatar.empty())
+            m_avatar = std::move(avatar);
         Log::info("glim", "up as {} for {}; files posts of {} forums; {} posts followed",
                   user.is_object() ? user.value("username", "?") : "?", m_config.org, m_config.forums.size(),
                   m_state.posts.size());
@@ -287,19 +205,12 @@ std::optional<std::string> Bot::resolveRepo(std::string_view name)
         if (const auto repos = m_github.repositories()) {
             for (const auto& repo : *repos) {
                 if (!repo.archived)
-                    m_knownRepos[lower(repo.name)] = repo.name;
+                    m_repoNames.add(repo.name);
             }
             m_reposFetched = SteadyClock::now();
         }
     }
-    std::string key = lower(name);
-    if (const auto alias = m_config.aliases.find(key); alias != m_config.aliases.end())
-        key = lower(alias->second);
-    if (const auto tag = m_config.tagRepos.find(key); tag != m_config.tagRepos.end())
-        key = lower(tag->second);
-    if (const auto known = m_knownRepos.find(key); known != m_knownRepos.end())
-        return known->second;
-    return std::nullopt;
+    return m_repoNames.resolve(name);
 }
 
 std::vector<std::string> Bot::tagNames(const Json& thread)
@@ -464,7 +375,7 @@ std::string Bot::update(Snowflake channel, Snowflake requester, std::optional<Sn
     }
     record.participants = participants;
     record.lastMessage = newest;
-    record.updatedAt = now();
+    record.updatedAt = unixNow();
     keepFiles(record, *messages);
     const std::string added =
         std::format("{} new message{} added to the issue.", messages->size(), messages->size() == 1 ? "" : "s");
@@ -540,7 +451,7 @@ void Bot::file(const Json& message, const Json& thread, const std::string& words
         return;
     }
     PostRecord& record = m_state.posts[channel];
-    record = {*repo, issue->number, issue->url, newest, participants, "open", title, now(), now(), postUrl, {}};
+    record = {*repo, issue->number, issue->url, newest, participants, "open", title, unixNow(), unixNow(), postUrl, {}};
     keepFiles(record, *messages);
     tell(channel, trigger, std::format("Filed as {}#{}", *repo, issue->number), issue->url,
          "Mention me again to add what is new in this post. I will say here when the issue closes.", Brand::Cyan);
@@ -646,12 +557,6 @@ void Bot::save()
     publish();
 }
 
-std::int64_t Bot::now() const
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
 namespace {
 
 Json publicPost(Snowflake id, const PostRecord& post)
@@ -692,7 +597,7 @@ void Bot::publish()
         return a["updated"] > b["updated"];
     });
     writeFileAtomically(api + "/posts.json",
-                        Json{{"org", m_config.org}, {"generated", now()}, {"posts", posts}}.dump() + "\n", "files",
+                        Json{{"org", m_config.org}, {"generated", unixNow()}, {"posts", posts}}.dump() + "\n", "files",
                         0644);
     for (const auto& entry : std::filesystem::directory_iterator(api + "/p", error)) {
         if (!current.contains(entry.path().filename().string()))
@@ -702,19 +607,14 @@ void Bot::publish()
 
 ServerResponse Bot::onBotThread(std::function<ServerResponse()> job)
 {
-    if (!m_running)
+    if (!m_loop.running())
         return job();
     auto task = std::make_shared<std::packaged_task<ServerResponse()>>(std::move(job));
     auto result = task->get_future();
-    {
-        const std::lock_guard lock(m_mutex);
-        if (m_stop)
-            return {503, "application/json", R"({"error":"Glim is stopping"})"};
-        m_jobs.push_back([task] {
+    if (!m_loop.queue([task] {
             (*task)();
-        });
-    }
-    m_wake.notify_one();
+        }))
+        return {503, "application/json", R"({"error":"Glim is stopping"})"};
     if (result.wait_for(std::chrono::minutes(3)) != std::future_status::ready)
         return {503, "application/json", R"({"error":"Glim is busy; try again"})"};
     return result.get();

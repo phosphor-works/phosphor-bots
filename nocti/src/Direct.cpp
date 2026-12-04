@@ -4,6 +4,7 @@
 #include "Direct.h"
 
 #include "Files.h"
+#include "Time.h"
 
 #include <format>
 
@@ -15,18 +16,12 @@ namespace {
 
 constexpr std::int64_t Day = 86400;
 
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
 } // namespace
 
 DirectPolicy::DirectPolicy(std::chrono::minutes interval, std::string path, Now now)
     : m_interval(interval)
     , m_path(std::move(path))
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
 {
     load();
 }

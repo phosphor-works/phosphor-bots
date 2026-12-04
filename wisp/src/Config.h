@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Settings.h"
 
 #include <chrono>
 #include <cstdint>
@@ -54,9 +55,6 @@ struct Config
 
 /// Reads @p env (NAME=VALUE pairs). Throws std::runtime_error naming the key
 /// and what is wrong with it.
-Config parseConfig(const std::map<std::string, std::string>& env);
-
-/// The process's environment as NAME=VALUE pairs.
-std::map<std::string, std::string> processEnvironment();
+Config parseConfig(const Settings& env);
 
 } // namespace Wisp

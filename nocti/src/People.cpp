@@ -4,6 +4,7 @@
 #include "People.h"
 
 #include "Files.h"
+#include "Time.h"
 
 #include <algorithm>
 #include <chrono>
@@ -15,12 +16,6 @@ namespace Nocti {
 using Json = nlohmann::json;
 
 namespace {
-
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
 
 Json ids(const std::set<Snowflake>& set)
 {
@@ -59,7 +54,7 @@ People::People(Snowflake owner, std::set<Snowflake> trustedAtStart, std::string 
     : m_owner(owner)
     , m_atStart(std::move(trustedAtStart))
     , m_path(std::move(path))
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
 {
     load();
 }

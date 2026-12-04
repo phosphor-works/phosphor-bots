@@ -3,7 +3,7 @@
 
 #include "State.h"
 
-#include "Files.h"
+#include "JsonFile.h"
 
 namespace Glim {
 
@@ -12,11 +12,6 @@ using Json = nlohmann::json;
 namespace {
 
 constexpr int Format = 1;
-
-Snowflake snowflake(const Json& json, const char* key)
-{
-    return json.contains(key) && json[key].is_string() ? parseSnowflake(json[key].get<std::string>()).value_or(0) : 0;
-}
 
 } // namespace
 
@@ -72,8 +67,8 @@ State stateFromJson(const Json& json)
         record.repo = post.value("repo", "");
         record.number = post.value("number", 0);
         record.url = post.value("url", "");
-        record.lastMessage = snowflake(post, "last");
-        record.participants.reporter = snowflake(post, "reporter");
+        record.lastMessage = idOf(post, "last");
+        record.participants.reporter = idOf(post, "reporter");
         if (post.contains("members") && post["members"].is_object()) {
             for (const auto& [user, number] : post["members"].items()) {
                 if (const auto parsed = parseSnowflake(user); parsed && number.is_number_integer())
@@ -98,24 +93,15 @@ State stateFromJson(const Json& json)
 
 std::optional<State> loadState(const std::string& path)
 {
-    std::string error;
-    const auto text = readFile(path, &error);
-    if (!text) {
-        if (!error.empty())
-            Log::info("state", "{}: {}; starting with nothing kept", path, error);
+    const auto json = loadJsonState(path, Format);
+    if (!json)
         return std::nullopt;
-    }
-    const Json json = Json::parse(*text, nullptr, false);
-    if (!json.is_object() || json.value("format", 0) != Format) {
-        Log::info("state", "{}: not a state this version reads; starting with nothing kept", path);
-        return std::nullopt;
-    }
-    return stateFromJson(json);
+    return stateFromJson(*json);
 }
 
 bool saveState(const std::string& path, const State& state)
 {
-    return writeFileAtomically(path, toJson(state).dump() + "\n");
+    return saveJsonState(path, toJson(state));
 }
 
 } // namespace Glim

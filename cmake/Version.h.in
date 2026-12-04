@@ -1,0 +1,8 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+namespace @BOT_NAMESPACE@ {
+inline constexpr const char* Version = "@PROJECT_VERSION@";
+} // namespace @BOT_NAMESPACE@
