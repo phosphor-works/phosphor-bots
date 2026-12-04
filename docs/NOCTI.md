@@ -222,6 +222,8 @@ it. A section that is not in the file keeps Nocti's text.
   and the log names it. A persona file that other users may change also stops it, because its voice steers the session.
 
 `dist/phee.persona.md` is the persona of Phee, the girl mascot: controlled English with a cute, hackery voice around it.
+`dist/nocti.persona.md` is the persona of Nocti, the jellyfish mascot: controlled English with a calm, quiet voice
+around it. Without a persona file, Nocti uses its plain built-in lines.
 
 ## The status line
 
