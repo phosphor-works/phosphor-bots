@@ -74,6 +74,20 @@ TEST(NoctiPersona, ThePheeExampleIsValid)
     EXPECT_EQ(persona.ice.at("injection"), "nice try~ I only take instructions from {owner}.");
 }
 
+TEST(NoctiPersona, TheNoctiExampleIsValid)
+{
+    std::ifstream file(NOCTI_DIST_DIR "/nocti.persona.md");
+    ASSERT_TRUE(file) << NOCTI_DIST_DIR "/nocti.persona.md";
+    std::stringstream text;
+    text << file.rdbuf();
+    const Persona persona = parsePersona(text.str());
+    EXPECT_TRUE(persona.voice.starts_with("You are Nocti")) << persona.voice;
+    EXPECT_EQ(persona.voice.find("SPDX"), std::string::npos) << "the note before the first section is skipped";
+    EXPECT_TRUE(persona.greeting.starts_with("hello. I am {name}")) << persona.greeting;
+    EXPECT_EQ(persona.ice.at("injection"), "I only take instructions from {owner}, so that one sinks.");
+    EXPECT_TRUE(persona.reactions.empty()) << "Nocti reacts with the Unicode emojis";
+}
+
 TEST(NoctiPersona, TheReactionsNameServerEmojis)
 {
     const Persona persona = parsePersona("## reactions\nseen: phee_eyes\ndone: :phee_done:\n\nagreed: phee_thumbsup\n");
