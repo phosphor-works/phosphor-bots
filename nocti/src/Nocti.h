@@ -12,6 +12,7 @@
 #include "McpServer.h"
 #include "People.h"
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -60,11 +61,15 @@ public:
     /// Connects to the gateway (once the session is initialized).
     void start();
     void stop();
-    /// Another session holds Nocti: every tool says so, and no gateway runs.
+    /// Another session holds Nocti, or this session does not load it as a
+    /// channel: every tool says so, and no gateway runs.
     bool passive() const
     {
         return m_passive;
     }
+    /// Takes the bot if the session that held it has gone (only a session
+    /// that loads it as a channel waits for it). True when this one holds it.
+    bool takeOver();
 
     /// A dispatch of the gateway (from its thread, or the tests').
     void handle(const GatewayEvent& event);
@@ -205,6 +210,8 @@ private:
     std::string toneOf(Snowflake channel, const std::optional<Channel>& info, const std::string& text);
     /// The state folder's line file, when what it says changed or each 5 minutes.
     void writeLine(bool force);
+    /// What a tool says while the bot is passive.
+    std::string passiveReason() const;
     void loadExtras();
     void saveExtras();
 
@@ -213,8 +220,10 @@ private:
     HttpTransport m_fetch;
     McpServer& m_mcp;
     People::Now m_now;
-    bool m_passive = false;
+    std::atomic<bool> m_passive = false;
+    bool m_waitsForLock = false; ///< passive because another session holds the lock: take it when it frees
     int m_lockFd = -1;
+    std::thread m_lockWaiter;
 
     std::mutex m_restMutex; ///< Discord's client is for one thread at a time
     std::recursive_mutex m_mutex; ///< the rest of the state

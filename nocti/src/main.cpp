@@ -12,6 +12,7 @@
 #include "McpServer.h"
 #include "Nocti.h"
 #include "Service.h"
+#include "Session.h"
 #include "Version.h"
 
 #include <cerrno>
@@ -52,6 +53,8 @@ int main(int argc, char** argv)
         Log::info(id, "{}", error.what());
         return 2;
     }
+    config.channel = loadsChannel(parentArgs(), id);
+    const bool channel = config.channel;
     const std::string instructions = Bot::instructions(config);
     if (instructions.size() > Bot::MaxInstructions) {
         Log::info(id,
@@ -70,7 +73,10 @@ int main(int argc, char** argv)
     mcp.onInitialized = [&bot] {
         bot.start();
     };
-    Log::info(id, "{}", bot.passive() ? "up, but another session holds the bot" : "up; waiting for the session");
+    Log::info(id, "{}",
+              !bot.passive() ? "up; waiting for the session"
+                  : channel  ? "up, but another session holds the bot; waiting for it"
+                             : "up, but this session does not load the bot as a channel");
     mcp.run();
     bot.stop();
     return 0;

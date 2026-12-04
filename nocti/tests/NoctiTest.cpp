@@ -963,6 +963,52 @@ TEST(Nocti, OneSessionAtATime)
     EXPECT_FALSE(w.bot->passive());
 }
 
+TEST(Nocti, AWaitingSessionTakesTheBotWhenTheFirstEnds)
+{
+    World w;
+    Config config;
+    config.token = "t";
+    config.owner = Owner;
+    config.stateDir = (w.state / "state").string();
+    std::istringstream in;
+    std::ostringstream out;
+    McpServer mcp({"nocti", "1", "", true, {}}, in, out);
+    Bot second(
+        config,
+        [](const HttpRequest&) {
+            return HttpResponse{};
+        },
+        mcp);
+    EXPECT_FALSE(second.takeOver()) << "the first still holds it";
+    EXPECT_TRUE(second.passive());
+    w.bot.reset();
+    EXPECT_TRUE(second.takeOver());
+    EXPECT_FALSE(second.passive());
+}
+
+TEST(Nocti, ASessionWithoutTheChannelLeavesTheBotAlone)
+{
+    World w;
+    w.bot.reset();
+    Config config;
+    config.token = "t";
+    config.owner = Owner;
+    config.stateDir = (w.state / "state").string();
+    config.channel = false;
+    std::istringstream in;
+    std::ostringstream out;
+    McpServer mcp({"nocti", "1", "", true, {}}, in, out);
+    const auto none = [](const HttpRequest&) {
+        return HttpResponse{};
+    };
+    Bot without(config, none, mcp);
+    EXPECT_TRUE(without.passive()) << "the lock is free, but its events would be dropped";
+    EXPECT_FALSE(without.takeOver());
+    config.channel = true;
+    Bot with(config, none, mcp);
+    EXPECT_FALSE(with.passive()) << "a session that loads the channel gets the bot";
+}
+
 TEST(Nocti, AttachmentsAreSavedPrivately)
 {
     World w;

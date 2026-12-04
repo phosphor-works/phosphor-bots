@@ -14,6 +14,7 @@ add_library(nocti_core STATIC
     src/People.cpp
     src/Persona.cpp
     src/Preharness.cpp
+    src/Session.cpp
 )
 target_include_directories(nocti_core PUBLIC src ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(nocti_core PUBLIC bots_common)
@@ -33,6 +34,7 @@ if(BUILD_TESTING)
         tests/PeopleTest.cpp
         tests/PersonaTest.cpp
         tests/PreharnessTest.cpp
+        tests/SessionTest.cpp
     )
     target_link_libraries(nocti_tests PRIVATE nocti_core GTest::gtest_main)
     # The example persona of dist/ is checked as the bot reads it.
