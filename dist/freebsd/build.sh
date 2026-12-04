@@ -44,8 +44,9 @@ deps() {
 	done
 }
 
-# package NAME COMMENT DEPS: the manifest of NAME from its .desc and
-# .post-install, its files from its .plist under $work/stage/NAME
+# package NAME COMMENT DEPS: the manifest of NAME from its .desc and the
+# .post-install bot() made, its files from the .plist bot() made under
+# $work/stage/NAME
 package() {
 	{
 		printf 'name: "%s"\nversion: "%s"\norigin: "local/%s"\n' "$1" "$version" "$1"
@@ -56,23 +57,36 @@ package() {
 		cat "$here/$1.desc"
 		printf 'EOD\ndeps: {\n%s\n}\n' "$3"
 		printf 'scripts: {\npost-install: <<EOD\n'
-		cat "$here/$1.post-install"
+		cat "$work/$1.post-install"
 		printf 'EOD\n}\n'
 	} > "$work/$1.manifest"
-	pkg create -M "$work/$1.manifest" -r "$work/stage/$1" -p "$here/$1.plist" -o "$out"
+	pkg create -M "$work/$1.manifest" -r "$work/stage/$1" -p "$work/$1.plist" -o "$out"
 	echo "$out/$1-$version.pkg"
 }
 
-s=$work/stage/wisp/usr/local
-install -d "$s/libexec" "$s/etc/rc.d"
-install -s -m 755 "$work/build/wisp/wisp" "$s/libexec/wisp"
-install -m 755 "$here/wisp.rc" "$s/etc/rc.d/wisp"
-install -m 644 "$here/wisp.env.sample" "$s/etc/wisp.env.sample"
-package wisp "Wisp, phosphor-works' Discord bot" "$(deps curl ca_root_nss)"
+# bot NAME TITLE COMMENT KEY FILES: NAME's package. Its rc script and its
+# post-install script come from bot.rc.in and bot.post-install.in; only its
+# .desc and .env.sample are its own. KEY: a file it needs besides, in a folder
+# of its own under etc (empty: none); FILES: a folder it writes for a web
+# server (empty: none). No value may hold a "|".
+bot() {
+	name=$1
+	prefix=$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')
+	fill() {
+		sed -e "s|@BOT@|$name|g" -e "s|@PREFIX@|$prefix|g" -e "s|@TITLE@|$2|g" -e "s|@COMMENT@|$3|g" \
+			-e "s|@KEY@|$4|g" -e "s|@FILES@|$5|g" "$here/$6"
+	}
+	s=$work/stage/$name/usr/local
+	install -d "$s/libexec" "$s/etc/rc.d"
+	install -s -m 755 "$work/build/$name/$name" "$s/libexec/$name"
+	fill "$@" bot.rc.in > "$s/etc/rc.d/$name"
+	chmod 755 "$s/etc/rc.d/$name"
+	install -m 644 "$here/$name.env.sample" "$s/etc/$name.env.sample"
+	fill "$@" bot.post-install.in > "$work/$name.post-install"
+	printf 'libexec/%s\netc/rc.d/%s\netc/%s.env.sample\n' "$name" "$name" "$name" > "$work/$name.plist"
+	package "$name" "$3" "$(deps curl ca_root_nss)"
+}
 
-s=$work/stage/glim/usr/local
-install -d "$s/libexec" "$s/etc/rc.d"
-install -s -m 755 "$work/build/glim/glim" "$s/libexec/glim"
-install -m 755 "$here/glim.rc" "$s/etc/rc.d/glim"
-install -m 644 "$here/glim.env.sample" "$s/etc/glim.env.sample"
-package glim "Glim, files help posts of a Discord forum as GitHub issues" "$(deps curl ca_root_nss)"
+bot wisp Wisp "Wisp, phosphor-works' Discord bot" "" ""
+bot glim Glim "Glim, files help posts of a Discord forum as GitHub issues" /usr/local/etc/glim/app.pem \
+	/var/db/glim-files

@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-set(WISP_VERSION ${PROJECT_VERSION})
-configure_file(src/Version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h @ONLY)
+bots_version_header(Wisp)
 
 add_library(wisp_core STATIC
     src/Cards.cpp

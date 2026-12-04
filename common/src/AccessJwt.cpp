@@ -4,6 +4,7 @@
 #include "AccessJwt.h"
 
 #include "Log.h"
+#include "Time.h"
 
 #include <algorithm>
 #include <chrono>
@@ -26,12 +27,6 @@ namespace {
 constexpr std::int64_t KeysRefresh = 300;
 /// The clock skew a token's times are allowed.
 constexpr std::int64_t Leeway = 60;
-
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
 
 EVP_PKEY* rsaKey(const std::string& modulus, const std::string& exponent)
 {
@@ -97,7 +92,7 @@ AccessJwt::AccessJwt(std::string team, std::string audience, HttpTransport trans
     : m_team(std::move(team))
     , m_audience(std::move(audience))
     , m_transport(std::move(transport))
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
 {
 }
 

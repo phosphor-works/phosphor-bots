@@ -1,9 +1,0 @@
-// SPDX-FileCopyrightText: 2026 Phosphor Works Team
-// SPDX-License-Identifier: GPL-3.0-or-later
-
-#pragma once
-
-namespace Glim {
-inline constexpr const char* Version = "@GLIM_VERSION@";
-inline constexpr const char* HomePage = "https://github.com/phosphor-works/phosphor-bots";
-} // namespace Glim

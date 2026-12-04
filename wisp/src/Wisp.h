@@ -6,6 +6,8 @@
 #include "Cards.h"
 #include "Common.h"
 #include "Config.h"
+#include "EventLoop.h"
+#include "RepoNames.h"
 #include "GatewaySession.h"
 #include "References.h"
 #include "State.h"
@@ -51,7 +53,6 @@ private:
     void refreshKnownRepos();
     void save();
     std::vector<Item> lookUp(const std::vector<Reference>& references);
-    std::int64_t now() const;
 
     Config m_config;
     Discord m_discord;
@@ -59,15 +60,11 @@ private:
     State m_state;
     bool m_stateLoaded = false;
     Cards m_cards;
-    std::map<std::string, std::string> m_knownRepos; ///< lowercase -> GitHub's spelling
+    RepoNames m_repoNames; ///< GitHub's and the aliases'
     Snowflake m_botUser = 0;
     bool m_cleaned = false;
 
-    std::mutex m_mutex;
-    std::condition_variable m_wake;
-    std::deque<GatewayEvent> m_events;
-    std::string m_fatal;
-    std::atomic<bool> m_stop{false};
+    EventLoop m_loop;
 };
 
 } // namespace Wisp

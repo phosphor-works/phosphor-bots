@@ -9,6 +9,8 @@
 #include "Outbound.h"
 #include "Preharness.h"
 #include "Version.h"
+#include "Time.h"
+#include "Settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -46,24 +48,6 @@ constexpr std::size_t MaxPings = 5; // users one post may ping
 constexpr std::size_t KeptNames = 2000; // names remembered for tagNames
 const std::string Approve = "✅"; // ✅
 const std::string Refuse = "❌"; // ❌
-
-std::string userAgent()
-{
-    return std::format("DiscordBot ({}, {}) nocti", HomePage, Version);
-}
-
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
-Snowflake idOf(const Json& object, const char* key)
-{
-    if (!object.is_object() || !object.contains(key) || !object[key].is_string())
-        return 0;
-    return parseSnowflake(object[key].get<std::string>()).value_or(0);
-}
 
 std::string percentEncode(const std::string& text)
 {
@@ -153,10 +137,7 @@ std::string Bot::reactionWord(const std::string& emoji, bool drawn)
         return {};
     }
     // A drawn emoji whose name holds the word, as phee_thumbsup: a whole part of the name, between _ or -.
-    std::string lower;
-    for (const char letter : emoji)
-        lower += char(std::tolower(static_cast<unsigned char>(letter)));
-    std::stringstream parts(lower);
+    std::stringstream parts(lower(emoji));
     for (std::string part; std::getline(parts, part, '_');) {
         std::stringstream pieces(part);
         for (std::string piece; std::getline(pieces, piece, '-');) {
@@ -307,10 +288,10 @@ std::string Bot::instructions(const Config& config)
 
 Bot::Bot(Config config, HttpTransport transport, McpServer& mcp, People::Now now)
     : m_config(std::move(config))
-    , m_discord(m_config.token, userAgent(), transport)
+    , m_discord(m_config.token, discordUserAgent("nocti", Version), transport)
     , m_fetch(transport)
     , m_mcp(mcp)
-    , m_now(now ? std::move(now) : People::Now(systemNow))
+    , m_now(now ? std::move(now) : People::Now(unixNow))
     , m_people(m_config.owner, m_config.trusted,
                m_config.stateDir.empty() ? std::string() : m_config.stateDir + "/people.json", m_now)
     , m_direct(std::chrono::minutes(m_config.directMinutes),
@@ -403,7 +384,7 @@ void Bot::start()
         return;
     }
     m_gateway = std::make_unique<Gateway>(
-        m_config.token, m_config.bot, userAgent(),
+        m_config.token, m_config.bot, discordUserAgent("nocti", Version),
         [this](GatewayEvent event) {
             handle(event);
         },
@@ -485,10 +466,8 @@ std::vector<Upload> Bot::readFiles(const std::vector<std::string>& paths, bool c
         const auto [end, at] = std::mismatch(base.begin(), base.end(), path.begin(), path.end());
         return end == base.end();
     };
-    const auto secretName = [](std::string name) {
-        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
-            return char(std::tolower(c));
-        });
+    const auto secretName = [](const std::string& original) {
+        const std::string name = lower(original);
         for (const char* exact : {".netrc", ".git-credentials", ".pgpass", ".npmrc", ".pypirc", "credentials"})
             if (name == exact)
                 return true;
@@ -1852,8 +1831,7 @@ void Bot::noteName(const Json& user)
         if (!user.contains(key) || !user[key].is_string())
             continue;
         std::string name = user[key].get<std::string>();
-        for (char& c : name)
-            c = char(std::tolower(static_cast<unsigned char>(c)));
+        name = lower(name);
         if (name.empty() || name.find(' ') != std::string::npos)
             continue; // "@two words" cannot be told from a mention and a word
         if (m_names.size() >= KeptNames && !m_names.contains(name))
@@ -1882,9 +1860,7 @@ std::string Bot::tagNames(const std::string& text)
                 std::string name = match[2].str();
                 while (!name.empty() && name.back() == '.')
                     name.pop_back(); // "@xmatyo5." ends a sentence
-                std::string key = name;
-                for (char& c : key)
-                    c = char(std::tolower(static_cast<unsigned char>(c)));
+                const std::string key = lower(name);
                 Snowflake id = 0;
                 {
                     const std::lock_guard lock(m_mutex);

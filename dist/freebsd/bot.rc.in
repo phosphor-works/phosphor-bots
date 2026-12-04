@@ -1,0 +1,51 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# PROVIDE: @BOT@
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# @COMMENT@. daemon(8) runs it as the user @BOT@ and starts it
+# again 30 s after it stops, its output in syslog (tag @BOT@). Its token and
+# settings are in @BOT@_env_file (root's, mode 600), which rc.subr exports to
+# it; what it keeps, in @BOT@_state (a folder only it reads). When set,
+# @BOT@_key is a file it needs besides (owner @BOT@, mode 400), and
+# @BOT@_files a folder it writes for a web server to read.
+# (Made by dist/freebsd/build.sh from bot.rc.in.)
+
+. /etc/rc.subr
+
+name=@BOT@
+rcvar=@BOT@_enable
+load_rc_config $name
+
+: ${@BOT@_enable:=NO}
+: ${@BOT@_env_file:=/usr/local/etc/@BOT@.env}
+: ${@BOT@_state:=/var/db/@BOT@/state.json}
+: ${@BOT@_key:=@KEY@}
+: ${@BOT@_files:=@FILES@}
+
+pidfile=/var/run/${name}.pid
+command=/usr/sbin/daemon
+command_args="-f -r -R 30 -S -T ${name} -u ${name} -P ${pidfile} /usr/local/libexec/${name}"
+start_precmd="${name}_precmd"
+
+@BOT@_precmd()
+{
+	if [ ! -s "${@BOT@_env_file}" ] || ! grep -q '^@PREFIX@_TOKEN=..*' "${@BOT@_env_file}"; then
+		echo "${@BOT@_env_file} has no @PREFIX@_TOKEN: fill it in first"
+		return 1
+	fi
+	if [ -n "${@BOT@_key}" ] && [ ! -r "${@BOT@_key}" ]; then
+		echo "${@BOT@_key} is missing: put it there (owner @BOT@, mode 400)"
+		return 1
+	fi
+	install -d -o @BOT@ -g @BOT@ -m 700 "$(dirname "${@BOT@_state}")"
+	if [ -n "${@BOT@_files}" ]; then
+		install -d -o @BOT@ -g @BOT@ -m 755 "${@BOT@_files}"
+	fi
+	export @PREFIX@_STATE="${@BOT@_state}"
+}
+
+run_rc_command "$@"

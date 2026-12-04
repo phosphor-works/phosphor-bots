@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Common.h"
+#include "Settings.h"
 #include "Persona.h"
 
 #include <map>

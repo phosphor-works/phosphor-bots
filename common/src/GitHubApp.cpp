@@ -4,6 +4,7 @@
 #include "GitHubApp.h"
 
 #include "Log.h"
+#include "Time.h"
 
 #include <chrono>
 #include <ctime>
@@ -27,25 +28,6 @@ constexpr std::int64_t JwtBefore = 60;
 constexpr std::int64_t JwtAfter = 9 * 60;
 /// An installation token is replaced this long before it ends.
 constexpr std::int64_t Renew = 10 * 60;
-
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
-/// "2026-11-18T21:00:00Z" as Unix seconds; 0 when it is not that form.
-std::int64_t isoTime(const std::string& text)
-{
-    std::tm tm{};
-    if (std::sscanf(text.c_str(), "%4d-%2d-%2dT%2d:%2d:%2dZ", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour,
-                    &tm.tm_min, &tm.tm_sec)
-        != 6)
-        return 0;
-    tm.tm_year -= 1900;
-    tm.tm_mon -= 1;
-    return std::int64_t(timegm(&tm));
-}
 
 } // namespace
 
@@ -83,7 +65,7 @@ GitHubApp::GitHubApp(std::string appId, const std::string& privateKeyPem, std::s
     , m_org(std::move(org))
     , m_userAgent(std::move(userAgent))
     , m_transport(std::move(transport))
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
 {
     BIO* bio = BIO_new_mem_buf(privateKeyPem.data(), int(privateKeyPem.size()));
     EVP_PKEY* key = bio ? PEM_read_bio_PrivateKey(bio, nullptr, nullptr, nullptr) : nullptr;
@@ -164,7 +146,7 @@ std::string GitHubApp::token()
     if (!token.is_object() || !token.contains("token") || !token["token"].is_string())
         return {};
     m_token = token["token"].get<std::string>();
-    m_tokenEnds = isoTime(token.value("expires_at", std::string()));
+    m_tokenEnds = isoSeconds(token.value("expires_at", std::string()));
     if (m_tokenEnds == 0)
         m_tokenEnds = now + 3600;
     m_lastError.clear();

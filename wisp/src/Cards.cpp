@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Cards.h"
+#include "Time.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,12 +49,6 @@ std::optional<ItemKey> parseItemKey(const std::string& key)
     return out;
 }
 
-std::int64_t systemNow()
-{
-    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
-        .count();
-}
-
 Snowflake messageId(const DiscordResult& result)
 {
     if (!result.body.is_object() || !result.body.contains("id") || !result.body["id"].is_string())
@@ -68,7 +63,7 @@ Cards::Cards(const Config& config, GitHub& github, Discord& discord, State& stat
     , m_github(github)
     , m_discord(discord)
     , m_state(state)
-    , m_now(now ? std::move(now) : Now(systemNow))
+    , m_now(now ? std::move(now) : Now(unixNow))
     , m_look{config.org, config.iconUrl, {}}
 {
 }

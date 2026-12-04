@@ -120,3 +120,27 @@ TEST(Discord, Snowflakes)
     EXPECT_FALSE(parseSnowflake("12a"));
     EXPECT_FALSE(parseSnowflake("-1"));
 }
+
+TEST(Discord, IdOfReadsTextAndNumbers)
+{
+    const Json object = {{"text", "123"}, {"number", 456}, {"bad", "x"}, {"negative", -1}};
+    EXPECT_EQ(idOf(object, "text"), 123u);
+    EXPECT_EQ(idOf(object, "number"), 456u) << "an older state file";
+    EXPECT_EQ(idOf(object, "bad"), 0u);
+    EXPECT_EQ(idOf(object, "negative"), 0u);
+    EXPECT_EQ(idOf(object, "none"), 0u);
+    EXPECT_EQ(idOf(Json::array(), "text"), 0u);
+}
+
+TEST(Discord, TheUserAgentNamesTheBot)
+{
+    EXPECT_EQ(discordUserAgent("glim", "1.2.3"),
+              "DiscordBot (https://github.com/phosphor-works/phosphor-bots, 1.2.3) glim");
+}
+
+TEST(Discord, AnAvatarNeedsAUserAndAHash)
+{
+    EXPECT_EQ(avatarUrl({{"id", "5"}, {"avatar", "abc"}}), "https://cdn.discordapp.com/avatars/5/abc.png?size=64");
+    EXPECT_EQ(avatarUrl({{"id", "5"}, {"avatar", nullptr}}), "");
+    EXPECT_EQ(avatarUrl({{"avatar", "abc"}}), "");
+}

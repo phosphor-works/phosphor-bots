@@ -95,6 +95,36 @@ std::optional<Snowflake> parseSnowflake(std::string_view text)
     return value;
 }
 
+Snowflake idOf(const Json& object, const char* key)
+{
+    if (!object.is_object() || !object.contains(key))
+        return 0;
+    const Json& value = object[key];
+    if (value.is_string())
+        return parseSnowflake(value.get<std::string>()).value_or(0);
+    if (value.is_number_unsigned())
+        return value.get<Snowflake>();
+    return value.is_number_integer() && value.get<std::int64_t>() > 0 ? Snowflake(value.get<std::int64_t>()) : 0;
+}
+
+std::string avatarUrl(const Json& user)
+{
+    const Snowflake id = idOf(user, "id");
+    if (!id || !user.contains("avatar") || !user["avatar"].is_string())
+        return {};
+    return std::format("https://cdn.discordapp.com/avatars/{}/{}.png?size=64", id, user["avatar"].get<std::string>());
+}
+
+std::string discordUserAgent(std::string_view bot, std::string_view version)
+{
+    return std::format("DiscordBot ({}, {}) {}", HomePage, version, bot);
+}
+
+std::string githubUserAgent(std::string_view bot, std::string_view version)
+{
+    return std::format("{}/{} (+{})", bot, version, HomePage);
+}
+
 Discord::Discord(std::string token, std::string userAgent, HttpTransport transport, Sleep sleep)
     : m_token(std::move(token))
     , m_userAgent(std::move(userAgent))

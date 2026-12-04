@@ -11,9 +11,9 @@ SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "CC0-1.0"
 
 # FreeBSD package files: a package description shows its text to users, and
-# the plist and post-install scripts follow the ports format, so they carry
-# no header.
+# the post-install script goes into the package's manifest as it is, so they
+# carry no header.
 [[annotations]]
-path = ["dist/freebsd/*.desc", "dist/freebsd/*.plist", "dist/freebsd/*.post-install"]
+path = ["dist/freebsd/*.desc", "dist/freebsd/*.post-install.in"]
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "GPL-3.0-or-later"

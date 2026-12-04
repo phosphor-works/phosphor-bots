@@ -1,8 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-set(GLIM_VERSION ${PROJECT_VERSION})
-configure_file(src/Version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/Version.h @ONLY)
+bots_version_header(Glim)
 
 add_library(glim_core STATIC
     src/Config.cpp

@@ -25,6 +25,21 @@ using Snowflake = std::uint64_t;
 /// A snowflake from its decimal text, or nothing when it is not one.
 std::optional<Snowflake> parseSnowflake(std::string_view text);
 
+/// The snowflake under @p key of @p object: Discord's decimal text, or a
+/// number (an older state file); 0 when there is none.
+Snowflake idOf(const Json& object, const char* key);
+
+/// The 64-pixel avatar of a Discord user object; empty when it has none.
+std::string avatarUrl(const Json& user);
+
+/// Where the bots' source lives: their user agents name it.
+inline constexpr const char* HomePage = "https://github.com/phosphor-works/phosphor-bots";
+
+/// The user agent Discord asks a bot for: "DiscordBot (URL, VERSION) BOT".
+std::string discordUserAgent(std::string_view bot, std::string_view version);
+/// The user agent of a bot's GitHub calls: "BOT/VERSION (+URL)".
+std::string githubUserAgent(std::string_view bot, std::string_view version);
+
 /// A file a message carries: its name on Discord and its bytes.
 struct Upload
 {

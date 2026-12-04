@@ -3,7 +3,7 @@
 
 #include "State.h"
 
-#include "Files.h"
+#include "JsonFile.h"
 
 namespace Wisp {
 
@@ -16,16 +16,6 @@ constexpr int Format = 1;
 std::string id(Snowflake value)
 {
     return std::to_string(value);
-}
-
-Snowflake snowflake(const Json& json, const char* key)
-{
-    if (!json.contains(key))
-        return 0;
-    const auto& value = json[key];
-    if (value.is_string())
-        return parseSnowflake(value.get<std::string>()).value_or(0);
-    return value.is_number_unsigned() ? value.get<Snowflake>() : 0;
 }
 
 } // namespace
@@ -70,8 +60,8 @@ State stateFromJson(const Json& json)
         return state;
     if (json.contains("cards") && json["cards"].is_object()) {
         for (const auto& [key, card] : json["cards"].items()) {
-            state.cards[key] = {snowflake(card, "channel"),
-                                snowflake(card, "message"),
+            state.cards[key] = {idOf(card, "channel"),
+                                idOf(card, "message"),
                                 card.value("drawn", ""),
                                 card.value("activity", ""),
                                 card.value("posted", std::int64_t(0)),
@@ -80,9 +70,9 @@ State stateFromJson(const Json& json)
     }
     if (json.contains("replies") && json["replies"].is_array()) {
         for (const auto& reply : json["replies"]) {
-            ReplyRecord record{snowflake(reply, "channel"), snowflake(reply, "message"),
-                               snowflake(reply, "source"),  {},
-                               reply.value("drawn", ""),    reply.value("at", std::int64_t(0))};
+            ReplyRecord record{idOf(reply, "channel"),   idOf(reply, "message"),
+                               idOf(reply, "source"),    {},
+                               reply.value("drawn", ""), reply.value("at", std::int64_t(0))};
             if (reply.contains("references") && reply["references"].is_array()) {
                 for (const auto& reference : reply["references"])
                     record.references.push_back({reference.value("repo", ""), reference.value("number", 0)});
@@ -114,24 +104,15 @@ State stateFromJson(const Json& json)
 
 std::optional<State> loadState(const std::string& path)
 {
-    std::string error;
-    const auto text = readFile(path, &error);
-    if (!text) {
-        if (!error.empty())
-            Log::info("state", "{}: {}; starting with nothing kept", path, error);
+    const auto json = loadJsonState(path, Format);
+    if (!json)
         return std::nullopt;
-    }
-    const Json json = Json::parse(*text, nullptr, false);
-    if (!json.is_object() || json.value("format", 0) != Format) {
-        Log::info("state", "{}: not a state this version reads; starting with nothing kept", path);
-        return std::nullopt;
-    }
-    return stateFromJson(json);
+    return stateFromJson(*json);
 }
 
 bool saveState(const std::string& path, const State& state)
 {
-    return writeFileAtomically(path, toJson(state).dump() + "\n");
+    return saveJsonState(path, toJson(state));
 }
 
 } // namespace Wisp

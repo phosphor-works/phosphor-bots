@@ -5,6 +5,8 @@
 
 #include "Common.h"
 #include "Config.h"
+#include "EventLoop.h"
+#include "RepoNames.h"
 #include "AccessJwt.h"
 #include "GatewaySession.h"
 #include "HttpServer.h"
@@ -87,7 +89,6 @@ private:
     ServerResponse staffAction(const ServerRequest& request, const std::string& email);
     /// Runs @p job on the bot's thread and waits for it (at once, before run()).
     ServerResponse onBotThread(std::function<ServerResponse()> job);
-    std::int64_t now() const;
 
     Config m_config;
     Discord m_discord;
@@ -97,17 +98,11 @@ private:
     Snowflake m_user = 0;
     std::set<Snowflake> m_roles; ///< the roles Discord made for Glim, from GUILD_CREATE
     std::string m_avatar;
-    std::map<std::string, std::string> m_knownRepos; ///< lowercase -> GitHub's spelling
+    RepoNames m_repoNames; ///< GitHub's, the tags' and the aliases'
     std::chrono::steady_clock::time_point m_reposFetched{};
     std::map<Snowflake, nlohmann::json> m_forums; ///< forum id -> channel, for its tags
 
-    std::mutex m_mutex;
-    std::condition_variable m_wake;
-    std::deque<GatewayEvent> m_events;
-    std::string m_fatal;
-    std::atomic<bool> m_stop{false};
-    std::atomic<bool> m_running{false};
-    std::deque<std::function<void()>> m_jobs;
+    EventLoop m_loop;
     std::unique_ptr<AccessJwt> m_access;
     Verifier m_verify;
     std::unique_ptr<HttpServer> m_server;
