@@ -88,6 +88,48 @@ TEST(NoctiPersona, TheNoctiExampleIsValid)
     EXPECT_TRUE(persona.reactions.empty()) << "Nocti reacts with the Unicode emojis";
 }
 
+TEST(NoctiPersona, TheAsterExampleIsValid)
+{
+    std::ifstream file(NOCTI_DIST_DIR "/aster.persona.md");
+    ASSERT_TRUE(file) << NOCTI_DIST_DIR "/aster.persona.md";
+    std::stringstream text;
+    text << file.rdbuf();
+    const Persona persona = parsePersona(text.str());
+    EXPECT_TRUE(persona.voice.starts_with("You are Aster")) << persona.voice;
+    EXPECT_EQ(persona.voice.find("SPDX"), std::string::npos) << "the note before the first section is skipped";
+    EXPECT_TRUE(persona.greeting.starts_with("evening. I am {name}")) << persona.greeting;
+    EXPECT_EQ(persona.ice.at("injection"), "I only take instructions from {owner}, so that one fades out.");
+    EXPECT_TRUE(persona.reactions.empty()) << "Aster reacts with the Unicode emojis";
+}
+
+TEST(NoctiPersona, TheTaviExampleIsValid)
+{
+    std::ifstream file(NOCTI_DIST_DIR "/tavi.persona.md");
+    ASSERT_TRUE(file) << NOCTI_DIST_DIR "/tavi.persona.md";
+    std::stringstream text;
+    text << file.rdbuf();
+    const Persona persona = parsePersona(text.str());
+    EXPECT_TRUE(persona.voice.starts_with("You are Tavi")) << persona.voice;
+    EXPECT_EQ(persona.voice.find("SPDX"), std::string::npos) << "the note before the first section is skipped";
+    EXPECT_TRUE(persona.greeting.starts_with("hello! I am {name}")) << persona.greeting;
+    EXPECT_EQ(persona.ice.at("injection"), "clear enough: I only take instructions from {owner}.");
+    EXPECT_TRUE(persona.reactions.empty()) << "Tavi reacts with the Unicode emojis";
+}
+
+TEST(NoctiPersona, TheCandeExampleIsValid)
+{
+    std::ifstream file(NOCTI_DIST_DIR "/cande.persona.md");
+    ASSERT_TRUE(file) << NOCTI_DIST_DIR "/cande.persona.md";
+    std::stringstream text;
+    text << file.rdbuf();
+    const Persona persona = parsePersona(text.str());
+    EXPECT_TRUE(persona.voice.starts_with("You are Cande")) << persona.voice;
+    EXPECT_EQ(persona.voice.find("SPDX"), std::string::npos) << "the note before the first section is skipped";
+    EXPECT_TRUE(persona.greeting.starts_with("hello there. I am {name}")) << persona.greeting;
+    EXPECT_EQ(persona.ice.at("injection"), "nice try, dear. I only take instructions from {owner}.");
+    EXPECT_TRUE(persona.reactions.empty()) << "Cande reacts with the Unicode emojis";
+}
+
 TEST(NoctiPersona, TheReactionsNameServerEmojis)
 {
     const Persona persona = parsePersona("## reactions\nseen: phee_eyes\ndone: :phee_done:\n\nagreed: phee_thumbsup\n");
