@@ -38,3 +38,48 @@ TEST(Session, NothingKnownKeepsTheBot)
     EXPECT_TRUE(loadsChannel({}, "nocti")) << "no command line";
     EXPECT_TRUE(loadsChannel({"/usr/bin/node", "cli.js"}, "nocti")) << "not Claude Code itself";
 }
+
+TEST(Session, DetectSessionForAntigravityAndActiveOverrides)
+{
+    using Nocti::detectSession;
+    const auto agyPlain = detectSession({"/usr/lib/antigravity-cli/agy"}, "aster");
+    EXPECT_FALSE(agyPlain.channel);
+    EXPECT_FALSE(agyPlain.pull);
+    EXPECT_EQ(agyPlain.harness, "agy");
+
+    const auto agyAgent = detectSession({"/usr/lib/antigravity-cli/agy", "--agent", "aster"}, "aster");
+    EXPECT_FALSE(agyAgent.channel);
+    EXPECT_TRUE(agyAgent.pull);
+    EXPECT_EQ(agyAgent.harness, "agy");
+
+    const auto agyAgentEq = detectSession({"/usr/lib/antigravity-cli/agy", "--agent=aster"}, "aster");
+    EXPECT_TRUE(agyAgentEq.pull);
+
+    const auto agyOther = detectSession({"/usr/lib/antigravity-cli/agy", "--agent", "phee"}, "aster");
+    EXPECT_FALSE(agyOther.pull);
+
+    const auto agyEnv = detectSession({"/usr/lib/antigravity-cli/agy"}, "aster", "phee, aster");
+    EXPECT_FALSE(agyEnv.channel);
+    EXPECT_TRUE(agyEnv.pull);
+
+    const auto agyWildcard = detectSession({"/usr/lib/antigravity-cli/agy"}, "aster", "*");
+    EXPECT_TRUE(agyWildcard.pull);
+
+    const auto agyForce = detectSession({"/usr/lib/antigravity-cli/agy"}, "aster", "", true);
+    EXPECT_TRUE(agyForce.pull);
+
+    const auto claudeChannel = detectSession(
+        {"/opt/claude-code/bin/claude", "--dangerously-load-development-channels", "server:aster"}, "aster");
+    EXPECT_TRUE(claudeChannel.channel);
+    EXPECT_FALSE(claudeChannel.pull);
+    EXPECT_EQ(claudeChannel.harness, "claude");
+
+    const auto claudeTask = detectSession({"/opt/claude-code/bin/claude"}, "aster", "aster");
+    EXPECT_FALSE(claudeTask.channel);
+    EXPECT_TRUE(claudeTask.pull);
+    EXPECT_EQ(claudeTask.harness, "claude");
+
+    const auto claudePlain = detectSession({"/opt/claude-code/bin/claude"}, "aster");
+    EXPECT_FALSE(claudePlain.channel);
+    EXPECT_FALSE(claudePlain.pull);
+}

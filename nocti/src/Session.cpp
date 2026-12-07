@@ -31,6 +31,33 @@ bool namesBot(std::string_view value, const std::string& bot)
     return false;
 }
 
+bool namesActive(std::string_view value, const std::string& bot)
+{
+    std::size_t at = 0;
+    while (at < value.size()) {
+        std::size_t end = value.find_first_of(", ", at);
+        if (end == std::string_view::npos)
+            end = value.size();
+        const std::string_view token = value.substr(at, end - at);
+        if (!token.empty() && (token == bot || token == "*"))
+            return true;
+        at = end + 1;
+    }
+    return false;
+}
+
+bool hasAgyAgent(const std::vector<std::string>& args, const std::string& bot)
+{
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const std::string_view arg = args[i];
+        if (arg.starts_with("--agent=") && arg.substr(8) == bot)
+            return true;
+        if (arg == "--agent" && i + 1 < args.size() && args[i + 1] == bot)
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 bool loadsChannel(const std::vector<std::string>& args, const std::string& bot)
@@ -53,6 +80,28 @@ bool loadsChannel(const std::vector<std::string>& args, const std::string& bot)
         }
     }
     return false;
+}
+
+SessionActivation detectSession(const std::vector<std::string>& args, const std::string& bot,
+                                const std::string& activeEnv, bool forceActive)
+{
+    const std::string parent = args.empty() ? std::string() : std::filesystem::path(args.front()).filename().string();
+    const bool envActive = namesActive(activeEnv, bot);
+    if (parent == "claude") {
+        if (loadsChannel(args, bot))
+            return {true, false, "claude"};
+        if (forceActive || envActive)
+            return {false, true, "claude"};
+        return {false, false, "claude"};
+    }
+    if (parent == "agy") {
+        if (forceActive || envActive || hasAgyAgent(args, bot))
+            return {false, true, "agy"};
+        return {false, false, "agy"};
+    }
+    if (forceActive || envActive)
+        return {false, true, {}};
+    return {true, false, {}};
 }
 
 std::vector<std::string> parentArgs()

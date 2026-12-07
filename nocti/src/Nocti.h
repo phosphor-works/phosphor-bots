@@ -61,14 +61,16 @@ public:
     /// Connects to the gateway (once the session is initialized).
     void start();
     void stop();
-    /// Another session holds Nocti, or this session does not load it as a
-    /// channel: every tool says so, and no gateway runs.
+    /// Wakes any blocked wait tools (on task cancellation or shutdown).
+    void wakeWaiters();
+    /// Another session holds Nocti, or this session does not activate it:
+    /// every tool says so, and no gateway runs.
     bool passive() const
     {
         return m_passive;
     }
     /// Takes the bot if the session that held it has gone (only a session
-    /// that loads it as a channel waits for it). True when this one holds it.
+    /// that activates it waits for it). True when this one holds it.
     bool takeOver();
 
     /// A dispatch of the gateway (from its thread, or the tests').
@@ -77,8 +79,12 @@ public:
     // The tools, for the tests.
     nlohmann::json read(const nlohmann::json& arguments);
     nlohmann::json wait(const nlohmann::json& arguments);
+    nlohmann::json wait(const nlohmann::json& arguments, const std::atomic<bool>& cancelled);
+    nlohmann::json next(const nlohmann::json& arguments);
+    nlohmann::json next(const nlohmann::json& arguments, const std::atomic<bool>& cancelled);
     nlohmann::json post(const nlohmann::json& arguments);
     nlohmann::json postStatus(const nlohmann::json& arguments);
+    nlohmann::json postStatus(const nlohmann::json& arguments, const std::atomic<bool>& cancelled);
     nlohmann::json react(const nlohmann::json& arguments, bool add);
     nlohmann::json quick(const nlohmann::json& arguments);
     nlohmann::json attachments(const nlohmann::json& arguments);
@@ -99,8 +105,8 @@ public:
     /// The fixed greeting of a stranger who calls the bot (the persona's).
     std::string greeting() const;
 
-    /// The instructions Claude Code gives the session.
-    static std::string instructions(const Config& config);
+    /// The instructions the MCP server gives @p client ("claude-code", "antigravity-client", or empty).
+    static std::string instructions(const Config& config, const std::string& client = {});
     /// The most bytes the instructions may have: Claude Code shows the model the first 4096 characters of a
     /// server's instructions and cuts the rest, so a bot whose persona makes them longer does not start.
     static constexpr std::size_t MaxInstructions = 4000;
@@ -180,6 +186,14 @@ private:
     std::optional<Target> target(Snowflake channel, Snowflake message);
     nlohmann::json postDirect(Snowflake channel, Snowflake replyTo, const std::string& text,
                               const std::vector<std::string>& files);
+    struct Event
+    {
+        std::uint64_t seq = 0;
+        std::string content;
+        std::map<std::string, std::string> meta;
+    };
+    void emit(const std::string& content, std::map<std::string, std::string> meta);
+    std::string clientLabel() const;
     void notice(const std::string& text, std::map<std::string, std::string> meta);
     void greet(const nlohmann::json& message);
     /// Answers the [ask] introduce @p ask of @p asker in @p channel with the card, directly: once an hour for each
@@ -237,6 +251,8 @@ private:
     std::map<Snowflake, Channel> m_channels;
     std::map<Snowflake, Draft> m_drafts;
     std::deque<nlohmann::json> m_recent; ///< the last messages that reached the session, for wait
+    std::deque<Event> m_events; ///< the last events for discord_next
+    std::uint64_t m_nextEventSeq = 0;
     std::set<Snowflake> m_ownMessages;
     std::set<Snowflake> m_strangerDms; ///< told the session once each
     std::set<Snowflake> m_registered;

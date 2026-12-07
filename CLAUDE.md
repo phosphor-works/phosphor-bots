@@ -22,8 +22,8 @@ fit each prompt.
 
 The bots of phosphor-works, in C++20 with no Qt. Wisp is the project's Discord bot, and Glim files help
 forum posts as GitHub issues. Both run as FreeBSD packages in jails, and both build and test on Linux too. Nocti
-puts a Claude Code session on Discord as a bot. It runs on the owner's machine as an MCP server on stdio, and one
-program runs more bots (`--bot ID`), each with its own persona.
+puts a Claude Code or Antigravity session on Discord as a bot. It runs on the owner's machine as an MCP server on
+stdio, and one program runs more bots (`--bot ID`), each with its own persona.
 
 ## Layout
 
@@ -32,8 +32,8 @@ program runs more bots (`--bot ID`), each with its own persona.
 | `common/` | `bots_common`, namespace `Bots`: HTTP through libcurl, Discord's REST API and gateway, GitHub's REST API with ETags and as a GitHub App, Cloudflare Access JWTs, a small HTTP server, logging, the brand colors (`Brand.h`). Also what more bots need: settings from the environment (`Settings`), the state file (`JsonFile`), the service bot's thread (`EventLoop`) and `main()` (`serviceMain()` in `Service.h`), repository names and aliases (`RepoNames`), the clock (`Time`), `idOf()` and the user agents (`Discord.h`) |
 | `wisp/` | `wisp`, namespace `Wisp`: links the issues and pull requests a message names, keeps a card for each open pull request and issue, and posts pushes to a default branch and releases |
 | `glim/` | `glim`: files a help forum post as a GitHub issue when someone mentions it, adds what is new on the next mention, says in the post when the issue closes, and serves the staff API |
-| `nocti/` | `nocti`: a Claude Code session on Discord as a bot, an MCP server on stdio. `Persona` holds a bot's voice and fixed lines, `Config` its settings and folders, and `Bot` the gateway, the tools and the drafts |
-| `dist/` | `nocti.env.sample`, `nocti-statusline.sh`, and the example personas `nocti.persona.md`, `phee.persona.md`, `aster.persona.md`, `tavi.persona.md` and `cande.persona.md` |
+| `nocti/` | `nocti`: a Claude Code or Antigravity session on Discord as a bot, an MCP server on stdio with MCP Tasks. `Persona` holds a bot's voice and fixed lines, `Config` its settings and folders, and `Bot` the gateway, the tools and the drafts |
+| `dist/` | `nocti.env.sample`, `nocti-statusline.sh`, `nocti-agy-stop.sh`, and the example personas `nocti.persona.md`, `phee.persona.md`, `aster.persona.md`, `tavi.persona.md` and `cande.persona.md` |
 | `dist/freebsd/` | `build.sh`; `bot.rc.in` and `bot.post-install.in`, which `build.sh` fills in for each bot; and for each bot its package description and env sample |
 | `docs/` | `WISP.md`, `GLIM.md` and `NOCTI.md`: behavior, settings tables, install and security |
 

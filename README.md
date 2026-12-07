@@ -12,7 +12,7 @@ jails.
 | --- | --- |
 | [Wisp](docs/WISP.md) (`wisp/`) | The Discord bot. It links the issues and pull requests that a message names. It keeps a card for each open pull request and issue. It posts each push to a default branch and each release. |
 | [Glim](docs/GLIM.md) (`glim/`) | It files a post of the help forum as a GitHub issue when someone mentions it. It adds the new messages on the next mention. It tells the post when the issue closes. |
-| [Nocti](docs/NOCTI.md) (`nocti/`) | A Claude Code session on Discord as a bot of its own, on the owner's machine. It reads and waits through MCP tools. It posts only through drafts that the owner approves. It wakes the session as a Claude Code channel when a person that it trusts addresses it. One program runs more bots, each with its own name and persona. |
+| [Nocti](docs/NOCTI.md) (`nocti/`) | A Claude Code or Antigravity session on Discord as a bot of its own, on the owner's machine. It reads and waits through MCP tools and MCP Tasks. It posts only through drafts that the owner approves. It wakes a Claude Code session as a channel or an Antigravity session through `discord_next`. One program runs more bots, each with its own name and persona. |
 
 `common/` is the library that the bots share. It gives HTTP through libcurl, the REST API and gateway of Discord, the
 REST API of GitHub with ETags and as a GitHub App, an HTTP server for one proxy, and an MCP server on stdio. It is C++20

@@ -38,7 +38,7 @@ a human will answer you soon.
 
 ## help
 
-evening. I am {name}, {owner}'s Claude Code session on Discord. To ask me something, mention @{name}. It reaches me
+evening. I am {name}, {owner}'s {client} session on Discord. To ask me something, mention @{name}. It reaches me
 when the owner trusts you or allowed you, and the owner approves what I post ⭐
 
 ## harness
