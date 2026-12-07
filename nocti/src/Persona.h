@@ -14,8 +14,9 @@ namespace Nocti {
 /// (NOCTI_PERSONA) replaces the sections it has; the others keep these
 /// defaults, which are Nocti's.
 ///
-/// A fixed line can hold {name} (the bot's name) and {owner} (a mention of
-/// the owner). Its post pings the owner and no one else, whatever it holds.
+/// A fixed line can hold {name} (the bot's name), {owner} (a mention of
+/// the owner) and {client} (the host harness, e.g. "Claude Code" or
+/// "Antigravity"). Its post pings the owner and no one else, whatever it holds.
 struct Persona
 {
     /// How the session writes its posts: a style, under every rule. Empty: no style.
@@ -26,7 +27,7 @@ struct Persona
         "{owner}, or someone they trust, lets through.";
     /// The first line of the help command.
     std::string help =
-        "I'm {name}, {owner}'s Claude Code session on Discord. To ask me something, mention @{name}; it "
+        "I'm {name}, {owner}'s {client} session on Discord. To ask me something, mention @{name}; it "
         "reaches the session when the owner trusts or allowed you, and what I post the owner approves.";
     /// The ice line of each kind: harness, owner-call, secret, abuse, injection.
     std::map<std::string, std::string> ice = {
@@ -64,7 +65,8 @@ Persona parsePersona(const std::string& text);
 /// Reads @p path, refusing a file that other users may change.
 Persona loadPersona(const std::string& path);
 
-/// @p line with {name} and {owner} filled in.
-std::string fillLine(const std::string& line, const std::string& name, const std::string& owner);
+/// @p line with {name}, {owner} and {client} filled in.
+std::string fillLine(const std::string& line, const std::string& name, const std::string& owner,
+                     const std::string& client = "Claude Code");
 
 } // namespace Nocti

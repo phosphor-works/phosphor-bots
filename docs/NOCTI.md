@@ -3,10 +3,10 @@
 
 # Nocti
 
-Nocti puts a Claude Code session on Discord as a bot of its own. Claude Code starts it as a local MCP server on stdio:
-it runs on the owner's machine, not on the server. The session reads and waits through Nocti's tools, and every post
-is a draft that the owner approves with a check mark in his DMs. One program runs more bots, each with its own name,
-persona and server ([More bots and personas](#more-bots-and-personas)). Its avatar is the Nocti mascot of
+Nocti puts a Claude Code or Antigravity session on Discord as a bot of its own. The client starts it as a local MCP
+server on stdio: it runs on the owner's machine, not on the server. The session reads and waits through Nocti's tools,
+and every post is a draft that the owner approves with a check mark in his DMs. One program runs more bots, each with
+its own name, persona and server ([More bots and personas](#more-bots-and-personas)). Its avatar is the Nocti mascot of
 [branding](https://github.com/phosphor-works/branding) (`svg/mascot/avatar/nocti.svg`). Nocti follows ScarletNX's
 AogoWimsy.
 
@@ -48,9 +48,10 @@ Before a message reaches the session, the pre-harness checks it:
 | Tool | Does |
 | --- | --- |
 | `discord_read(channel, after, limit)` | the messages that may reach the session, oldest first; the others are only counted (`left_out`) |
-| `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s |
+| `discord_wait(channel, after, wait)` | the first message after an id from the owner or someone he trusts or allowed, up to 600 s (supports MCP Tasks) |
+| `discord_next(after, wait)` | the next queued Discord events after a sequence number (`after`, 0 at start). Returns at once when events wait. With `wait` set to 0, drains at once. With `wait` omitted, waits until an event arrives or the call cancels. Supports MCP Tasks and Antigravity background tools |
 | `discord_post(channel, text, reply_to, wait, direct, files)` | sends a draft to the owner's DMs with ✅ and ❌; his ✅ posts it; his ❌ drops it. It returns at once (status `waiting`), and a `draft` event says when he answered; `wait` (0 by default, 600 s at most) waits for his answer. With `direct`, posts at once where the rules below let it, else names the rule. `files` attaches files (see [Files](#files)) |
-| `discord_post_status(draft, wait)` | waits again on a draft still waiting |
+| `discord_post_status(draft, wait)` | waits again on a draft still waiting (supports MCP Tasks) |
 | `discord_react(channel, message, emoji)` | `seen`, `working`, `done`, `agreed`, `cannot` or `unclear` (or 👀 ⏳ ✅ 👍 ❌ ❓), at once, on a message the session may read: the persona's server emoji where the bot finds it, else the Unicode one. `working` takes `seen` off. `done`, `cannot` and `unclear` take `seen` and `working` off |
 | `discord_unreact(channel, message, emoji)` | takes one of those off |
 | `discord_quick(channel, reply_to, emoji)` | answers a message the session may read with one of those emojis alone, as a reply that pings no one, at once and with no draft: it carries no text |
@@ -93,7 +94,7 @@ it to end. Thus the instructions tell the session to keep each turn short:
 - A held post keeps the paths and reads the files when it becomes a draft. A queued direct post reads them at its
   turn.
 - Some files never go out. These are the files under `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.docker`,
-  `~/.password-store`, `~/.claude`, `~/.config/gh`, `~/.local/share/keyrings`, `/etc`, `/proc`, `/sys` and `/dev`,
+  `~/.password-store`, `~/.claude`, `~/.gemini`, `~/.config/gh`, `~/.local/share/keyrings`, `/etc`, `/proc`, `/sys` and `/dev`,
   the folder of the bot's env file, and the bot's state folder. Files with names of keys and secrets never go out too:
   `id_rsa`, `id_ed25519` and the like, `.env`, `*.env`, `*.pem`, `*.key`, `.netrc` and others. A link is followed
   first, so a link to such a file is refused too.
@@ -205,8 +206,9 @@ it. A section that is not in the file keeps Nocti's text.
 | `harness`, `owner-call`, `secret`, `abuse`, `injection` | the fixed line of each ice | 1500 bytes each |
 | `reactions` | a line `meaning: emoji name` for each reaction the bot shows with a server emoji: `seen`, `working`, `done`, `agreed`, `cannot`, `unclear` | 2 to 32 letters, digits and underscores a name |
 
-- In a fixed line, `{name}` is the bot's name and `{owner}` is a mention of the owner. A fixed line pings the owner
-  alone (and the admin role for `secret` and `abuse`), whatever its text holds.
+- In a fixed line, `{name}` is the bot's name, `{owner}` is a mention of the owner and `{client}` is the client name
+  (`Claude Code` or `Antigravity`). A fixed line pings the owner alone (and the admin role for `secret` and `abuse`),
+  whatever its text holds.
 - The program posts the fixed lines itself. The session never writes them.
 - The `voice` goes into the description of `discord_post`, and the instructions tell the session, after every rule,
   to write each post in it as a style only. A rule always wins over it.
@@ -304,11 +306,12 @@ One session drives Nocti at a time: the first to start takes the lock, and the t
 session waits: when the session that holds the lock ends, the other one takes the lock in 2 seconds, connects, and gets
 a `notice`.
 
-Only a session that loads Nocti as a channel takes the lock (`server:nocti` after `--channels` or
-`--dangerously-load-development-channels`). Claude Code does not tell an MCP server this, so Nocti reads the command
-line of its parent process on Linux. In a session without the flag, Discord's events are dropped. Such a session also
-leaves the lock free for a session that has the flag, and its tools tell how to start one. If the parent process is not
-`claude`, or its command line cannot be read, Nocti takes the lock as before.
+Only an activated session takes the lock. On Claude Code, a session activates a bot with `server:ID` after
+`--channels` or `--dangerously-load-development-channels`, or with `NOCTI_ACTIVE=ID` for MCP Tasks without channels. On
+Antigravity (`agy`), a session activates a bot with `--agent ID` or `NOCTI_ACTIVE=ID`. Passing `--active` to `nocti`
+also activates the bot for a scoped config. Nocti reads the parent command line on Linux to check these flags. A
+session without them leaves the lock free, and its tools say how to activate the bot. If the parent process is neither
+`claude` nor `agy`, or its command line cannot be read, Nocti takes the lock as before.
 
 ## Install
 
@@ -383,9 +386,46 @@ portal shows no default install settings to save.
        claude --dangerously-load-development-channels server:nocti
 
    Claude Code shows a warning that names the channel: answer **I am using this for local development**. A session
-   without the flag does not take the bot: its tools say so.
+   without the flag does not take the bot: its tools say so. To run Claude Code without the development channel flag,
+   start it with `NOCTI_ACTIVE=nocti claude` and use `discord_next` through MCP Tasks (`2026-07-28`
+   `io.modelcontextprotocol/tasks` or `2025-11-25` tasks).
 
-Nocti serves Claude Code alone: another client's `initialize` is refused.
+Nocti serves `claude-code` and `antigravity-client`: another client's handshake is refused.
+
+### Antigravity (`agy`)
+
+Antigravity does not use Claude Code's `claude/channel` push events. Instead, the session wakes on `discord_next`
+running as a background MCP tool (`"background": "always"` and `"timeoutSeconds": -1`).
+
+1. Make the bot's Discord application, env file and persona as below (for example `aster` with
+   `dist/aster.persona.md`). Keep `NOCTI_RELAY=0`, because Antigravity does not speak Claude Code's permission relay.
+2. Add the bot in `~/.gemini/config/mcp_config.json` with `timeoutSeconds: -1`, `eager: true` on the core tools and
+   `background: "always"` on `discord_next`:
+
+       {
+         "mcpServers": {
+           "aster": {
+             "command": "/home/USER/.local/bin/nocti",
+             "args": ["--bot", "aster"],
+             "timeoutSeconds": -1,
+             "tools": {
+               "discord_next": { "eager": true, "background": "always" },
+               "discord_post": { "eager": true },
+               "discord_react": { "eager": true },
+               "discord_read": { "eager": true },
+               "discord_quick": { "eager": true }
+             }
+           }
+         }
+       }
+
+3. For the status line, set `statusLine` in `~/.gemini/antigravity-cli/settings.json` to
+   `~/.local/bin/nocti-statusline.sh aster` (with `"stack_with_default": true` to keep the built-in bar).
+4. Optional: install `dist/nocti-agy-stop.sh` to `~/.local/bin/` and add it as a `Stop` hook in the bot's `hooks.json`
+   (`~/.local/bin/nocti-agy-stop.sh aster`). When a turn finishes idle while the bot is running, the hook reminds the
+   session to call `discord_next`.
+5. Start an Antigravity session that activates the bot with `agy --agent aster` or `NOCTI_ACTIVE=aster agy`. Plain `agy`
+   sessions leave the lock free. For a workspace-only `mcp_config.json`, you can also pass `--active` in `args`.
 
 ### A second bot
 

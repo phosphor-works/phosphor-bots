@@ -44,7 +44,9 @@ struct Config
     int greetPerHour = 10; ///< NOCTI_GREET_PER_HOUR: greetings an hour, everyone together, 0 to 100
     bool relay = false; ///< NOCTI_RELAY: Claude Code's permission prompts go to the owner's DMs too
     std::string stateDir; ///< where its state goes (XDG_STATE_HOME/<bot>)
-    bool channel = true; ///< not a key: whether its session loads it as a channel (main sets it)
+    bool channel = true; ///< not a key: whether its session loads it as a Claude Code channel (main sets it)
+    bool pull = false; ///< not a key: active without a Claude Code channel (Antigravity, NOCTI_ACTIVE or --active)
+    std::string harness; ///< not a key: parent harness ("claude", "agy" or empty)
     std::string cacheDir; ///< where attachments go (XDG_CACHE_HOME/<bot>)
 };
 

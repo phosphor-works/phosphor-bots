@@ -137,7 +137,8 @@ Persona loadPersona(const std::string& path)
     }
 }
 
-std::string fillLine(const std::string& line, const std::string& name, const std::string& owner)
+std::string fillLine(const std::string& line, const std::string& name, const std::string& owner,
+                     const std::string& client)
 {
     std::string out;
     for (std::size_t at = 0; at < line.size();) {
@@ -147,6 +148,9 @@ std::string fillLine(const std::string& line, const std::string& name, const std
         } else if (line.compare(at, 7, "{owner}") == 0) {
             out += owner;
             at += 7;
+        } else if (line.compare(at, 8, "{client}") == 0) {
+            out += client;
+            at += 8;
         } else {
             out += line[at++];
         }

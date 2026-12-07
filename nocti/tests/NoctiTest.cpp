@@ -1977,3 +1977,212 @@ TEST(NoctiFiles, AHeldPostKeepsItsFiles)
     ASSERT_EQ(drafts[0]["_files"].size(), 1u);
     EXPECT_EQ(drafts[0]["_files"][0]["bytes"], "# plan\n");
 }
+
+TEST(NoctiFiles, GeminiHomeFolderNeverGoes)
+{
+    World w;
+    const char* prevHome = std::getenv("HOME");
+    const std::string savedHome = prevHome ? prevHome : "";
+    const auto fakeHome = w.state / "home";
+    std::filesystem::create_directories(fakeHome / ".gemini");
+    const auto secret = fakeHome / ".gemini" / "tokens.json";
+    std::ofstream(secret) << "{}";
+    ::setenv("HOME", fakeHome.c_str(), 1);
+    const auto restore = [&] {
+        if (prevHome)
+            ::setenv("HOME", savedHome.c_str(), 1);
+        else
+            ::unsetenv("HOME");
+    };
+    try {
+        EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {secret.string()}}}), ToolError);
+        const auto link = w.state / "out" / "gemini-link.txt";
+        std::filesystem::create_directories(link.parent_path());
+        std::filesystem::create_symlink(secret, link);
+        EXPECT_THROW(w.bot->post({{"channel", GeneralId}, {"files", {link.string()}}}), ToolError);
+    } catch (...) {
+        restore();
+        throw;
+    }
+    restore();
+}
+
+TEST(NoctiNext, ReturnsQueuedEventsAndWaitsForNewOnes)
+{
+    World w;
+    const Json initial = w.bot->next({{"after", 0}, {"wait", 0}});
+    ASSERT_EQ(initial["events"].size(), 1u) << "World's initial allow notice is queued";
+    EXPECT_EQ(initial["events"][0]["kind"], "notice");
+    const std::uint64_t baseline = initial["last_seq"].get<std::uint64_t>();
+
+    const Json m1 = w.say(w.messageOf(Owner, "<@900> first", General, true));
+    const Json m2 = w.say(w.messageOf(Owner, "<@900> second", General, true));
+
+    const Json drained = w.bot->next({{"after", baseline}, {"wait", 0}});
+    ASSERT_EQ(drained["events"].size(), 2u);
+    EXPECT_EQ(drained["events"][0]["kind"], "message");
+    EXPECT_EQ(drained["events"][0]["content"], "<@900> first");
+    EXPECT_EQ(drained["events"][0]["meta"]["message_id"], m1["id"]);
+    EXPECT_EQ(drained["events"][1]["content"], "<@900> second");
+    EXPECT_EQ(drained["events"][1]["meta"]["message_id"], m2["id"]);
+    EXPECT_EQ(drained["dropped"], 0u);
+    const std::uint64_t seq = drained["last_seq"].get<std::uint64_t>();
+    EXPECT_EQ(seq, drained["events"][1]["seq"].get<std::uint64_t>());
+
+    const Json empty = w.bot->next({{"after", seq}, {"wait", 0}});
+    EXPECT_TRUE(empty["events"].empty());
+    EXPECT_EQ(empty["last_seq"], seq);
+
+    std::thread later([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(40));
+        w.say(w.messageOf(Owner, "<@900> third", General, true));
+    });
+    const Json waited = w.bot->next({{"after", seq}, {"wait", 5}});
+    later.join();
+    ASSERT_EQ(waited["events"].size(), 1u);
+    EXPECT_EQ(waited["events"][0]["content"], "<@900> third");
+    EXPECT_GT(waited["last_seq"].get<std::uint64_t>(), seq);
+
+    std::atomic<bool> cancelled{false};
+    std::thread canceller([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        cancelled = true;
+        w.bot->wakeWaiters();
+    });
+    const Json stopped = w.bot->next({{"after", waited["last_seq"]}}, cancelled);
+    canceller.join();
+    EXPECT_TRUE(stopped["events"].empty());
+    EXPECT_TRUE(stopped["cancelled"].get<bool>());
+}
+
+TEST(NoctiNext, ReportsDroppedEventsWhenRingOverflows)
+{
+    World w;
+    const std::uint64_t start = w.bot->next({{"after", 0}, {"wait", 0}})["last_seq"].get<std::uint64_t>();
+    for (int i = 0; i < 505; ++i)
+        w.say(w.messageOf(Owner, std::format("<@900> msg {}", i), General, true));
+    const Json drained = w.bot->next({{"after", start}, {"wait", 0}});
+    EXPECT_EQ(drained["events"].size(), 500u);
+    EXPECT_EQ(drained["dropped"], 5u);
+    EXPECT_EQ(drained["events"].front()["content"], "<@900> msg 5");
+    EXPECT_EQ(drained["events"].back()["content"], "<@900> msg 504");
+}
+
+TEST(NoctiNext, ResyncsWhenAfterExceedsCurrentSeq)
+{
+    World w;
+    // Simulates a caller passing a stale seq from before an MCP server restart.
+    const Json stale = w.bot->next({{"after", 9999}, {"wait", 0}});
+    ASSERT_EQ(stale["events"].size(), 1u);
+    EXPECT_TRUE(stale.value("reset", false));
+    EXPECT_EQ(stale["last_seq"], 1u);
+}
+
+TEST(NoctiNext, AntigravityPullSessionUsesTasksAndClientLabels)
+{
+    const auto dir = std::filesystem::temp_directory_path() / std::format("nocti-agy-{}-{}", ::getpid(), nextStamp());
+    Config config;
+    config.bot = "aster";
+    config.name = "Aster";
+    config.command = "aster";
+    config.token = "t";
+    config.owner = Owner;
+    config.channel = false;
+    config.pull = true;
+    config.harness = "agy";
+    config.stateDir = (dir / "state").string();
+    config.cacheDir = (dir / "cache").string();
+
+    std::istringstream in;
+    std::ostringstream out;
+    McpServer::Options opts;
+    opts.name = "aster";
+    opts.version = "1.0";
+    opts.channel = false;
+    opts.clients = {"antigravity-client", "claude-code"};
+    opts.tasks = true;
+    opts.instructionsFor = [config](const std::string& client) {
+        return Bot::instructions(config, client);
+    };
+    McpServer mcp(std::move(opts), in, out);
+
+    std::vector<Json> interactions;
+    std::vector<Json> registeredCommands;
+    Bot bot(
+        config,
+        [&](const HttpRequest& r) -> HttpResponse {
+            if (r.url.find("/interactions/") != std::string::npos) {
+                interactions.push_back(Json::parse(r.body));
+                return {204, {}, "", {}};
+            }
+            if (r.url.find("/commands") != std::string::npos) {
+                registeredCommands.push_back(Json::parse(r.body));
+                return {200, {}, r.body, {}};
+            }
+            if (r.url.find("/channels/") != std::string::npos)
+                return {200, {}, R"({"id":"50","name":"general","guild_id":"1","type":0})", {}};
+            return {200, {}, "{}", {}};
+        },
+        mcp);
+    bot.pollInterval = std::chrono::milliseconds(10);
+    bot.registerTools();
+    EXPECT_FALSE(bot.passive()) << "pull mode takes the lock without Claude Code channels";
+
+    mcp.handleLine(
+        R"({"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"antigravity-client","version":"1"}}}})");
+    const Json discoverResp = Json::parse(out.str().substr(0, out.str().find('\n')));
+    const std::string instructions = discoverResp["result"]["instructions"];
+    EXPECT_LE(instructions.size(), Bot::MaxInstructions);
+    EXPECT_NE(instructions.find("discord_next"), std::string::npos);
+    EXPECT_NE(instructions.find("invoke_subagent"), std::string::npos);
+    EXPECT_EQ(instructions.find("Agent, run_in_background"), std::string::npos);
+
+    bot.handle({"READY", {{"user", {{"id", std::to_string(Me)}}}, {"application", {{"id", std::to_string(Me)}}}}});
+    bot.handle({"GUILD_CREATE", {{"id", std::to_string(Guild)}, {"emojis", Json::array()}}});
+    ASSERT_EQ(registeredCommands.size(), 1u);
+    EXPECT_EQ(registeredCommands[0][0]["description"], "Aster, the owner's Antigravity session on Discord");
+
+    bot.handle({"INTERACTION_CREATE", commandOf("aster", Owner, "help")});
+    ASSERT_EQ(interactions.size(), 1u);
+    EXPECT_NE(interactions[0]["data"]["content"].get<std::string>().find("Antigravity session on Discord"),
+              std::string::npos);
+
+    // Start discord_next as a 2026-07-28 MCP Task and deliver a Discord message to complete it.
+    out.str("");
+    mcp.handleLine(Json{{"jsonrpc", "2.0"},
+                        {"id", 2},
+                        {"method", "tools/call"},
+                        {"params",
+                         {{"name", "discord_next"},
+                          {"arguments", {{"after", 0}}},
+                          {"_meta",
+                           {{"io.modelcontextprotocol/clientCapabilities",
+                             {{"extensions", {{"io.modelcontextprotocol/tasks", Json::object()}}}}}}}}}}
+                       .dump());
+    const Json created = Json::parse(out.str());
+    ASSERT_EQ(created["result"]["resultType"], "task");
+    const std::string taskId = created["result"]["taskId"];
+
+    Json msg = {{"id", "10001"},
+                {"channel_id", std::to_string(General)},
+                {"guild_id", std::to_string(Guild)},
+                {"author", {{"id", std::to_string(Owner)}, {"username", "owner"}}},
+                {"content", "<@900> hello aster"},
+                {"timestamp", "2026-12-07T10:00:00+00:00"},
+                {"mentions", Json::array({{{"id", std::to_string(Me)}}})}};
+    bot.handle({"MESSAGE_CREATE", msg});
+    mcp.joinCalls();
+
+    out.str("");
+    mcp.handleLine(
+        Json{{"jsonrpc", "2.0"}, {"id", 3}, {"method", "tasks/get"}, {"params", {{"taskId", taskId}}}}.dump());
+    const Json got = Json::parse(out.str());
+    EXPECT_EQ(got["result"]["resultType"], "completed");
+    EXPECT_EQ(got["result"]["status"], "completed");
+    const Json payload = Json::parse(got["result"]["result"]["content"][0]["text"].get<std::string>());
+    ASSERT_EQ(payload["events"].size(), 1u);
+    EXPECT_EQ(payload["events"][0]["source"], "aster");
+    EXPECT_EQ(payload["events"][0]["content"], "<@900> hello aster");
+
+    std::filesystem::remove_all(dir);
+}

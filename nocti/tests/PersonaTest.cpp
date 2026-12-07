@@ -59,6 +59,9 @@ TEST(NoctiPersona, FillLine)
 {
     EXPECT_EQ(fillLine("I'm {name}; ask {owner}, {owner}! {other}", "Phee", "<@1>"),
               "I'm Phee; ask <@1>, <@1>! {other}");
+    EXPECT_EQ(fillLine("{name} runs in {client} for {owner}", "Aster", "<@1>"), "Aster runs in Claude Code for <@1>");
+    EXPECT_EQ(fillLine("{name} runs in {client} for {owner}", "Aster", "<@1>", "Antigravity"),
+              "Aster runs in Antigravity for <@1>");
 }
 
 TEST(NoctiPersona, ThePheeExampleIsValid)
