@@ -33,7 +33,7 @@ program runs more bots (`--bot ID`), each with its own persona.
 | `wisp/` | `wisp`, namespace `Wisp`: links the issues and pull requests a message names, keeps a card for each open pull request and issue, and posts pushes to a default branch and releases |
 | `glim/` | `glim`: files a help forum post as a GitHub issue when someone mentions it, adds what is new on the next mention, says in the post when the issue closes, and serves the staff API |
 | `nocti/` | `nocti`: a Claude Code session on Discord as a bot, an MCP server on stdio. `Persona` holds a bot's voice and fixed lines, `Config` its settings and folders, and `Bot` the gateway, the tools and the drafts |
-| `dist/` | `nocti.env.sample`, `nocti-statusline.sh`, and the example personas `nocti.persona.md` and `phee.persona.md` |
+| `dist/` | `nocti.env.sample`, `nocti-statusline.sh`, and the example personas `nocti.persona.md`, `phee.persona.md`, `aster.persona.md`, `tavi.persona.md` and `cande.persona.md` |
 | `dist/freebsd/` | `build.sh`; `bot.rc.in` and `bot.post-install.in`, which `build.sh` fills in for each bot; and for each bot its package description and env sample |
 | `docs/` | `WISP.md`, `GLIM.md` and `NOCTI.md`: behavior, settings tables, install and security |
 
